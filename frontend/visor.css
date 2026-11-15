@@ -77,19 +77,21 @@ h1 {
 }
 
 .escena {
-    flex: 1;
+    position: relative;
     min-width: 0;
     min-height: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
+    height: 100%;
+    overflow: hidden;
 }
 
 .sexos {
+    position: absolute;
+    z-index: 2;
+    top: 10px;
+    left: 10px;
     display: flex;
     gap: 10px;
-    flex: 0 0 auto;
+    max-width: calc(100% - 168px);
 }
 
 .sexos button {
@@ -126,30 +128,20 @@ h1 {
     position: relative;
     flex: 1;
     min-height: 0;
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(480px, 1.65fr) minmax(280px, 0.78fr) minmax(200px, 220px);
+    grid-template-rows: minmax(0, 1fr);
     gap: 12px;
-    padding: 0 16px 8px;
-}
-
-.lateral {
-    width: 300px;
-    flex: 0 0 300px;
-    align-self: stretch;
-    min-height: 0;
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
+    padding: 0 16px 12px;
 }
 
 .instrucciones {
     flex: 0 0 auto;
     min-width: 0;
-    margin: 12px 0 0;
-    padding: 10px 14px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 12px;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
 }
 
 .instrucciones h2 {
@@ -193,6 +185,27 @@ h1 {
     font-size: 0.9rem;
 }
 
+.atlas-info {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin: 0;
+    padding: 14px 14px 12px;
+    border-radius: 22px;
+    background: rgba(12, 22, 38, 0.94);
+    border: 1px solid rgba(120, 190, 210, 0.28);
+}
+
+.atlas-info > h2 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
 .musculos {
     width: auto;
     flex: 1 1 auto;
@@ -227,48 +240,14 @@ h1 {
     line-height: 1.2;
 }
 
-.ver-musculos {
-    flex: 0 0 auto;
-    min-height: 32px;
-    padding: 4px 10px 4px 8px;
-    border: 1px solid rgba(30, 200, 212, 0.55);
-    border-radius: 999px;
-    background: #101826;
-    color: #d7fbff;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1;
-}
-
-.ver-musculos svg {
-    width: 14px;
-    height: 14px;
-    display: block;
-}
-
-.ver-musculos:hover,
-.ver-musculos[aria-expanded="true"] {
-    background: rgba(30, 200, 212, 0.16);
-    border-color: #1ec8d4;
-    color: #1ec8d4;
-}
-
-.ver-musculos:focus-visible,
-.musculos-cerrar:focus-visible {
-    outline: 2px solid #1ec8d4;
-    outline-offset: 2px;
-}
-
 .musculos-vistas {
     flex: 1 1 auto;
     min-height: 0;
     display: grid;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: minmax(0, 1fr);
-    align-content: stretch;
+    align-content: center;
+    justify-items: center;
     gap: 8px;
 }
 
@@ -276,31 +255,53 @@ h1 {
     margin: 0;
     min-width: 0;
     min-height: 0;
+    width: 100%;
     height: 100%;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
     align-items: stretch;
+    justify-items: center;
     gap: 4px;
 }
 
 .musculos-vistas .recorte {
-    flex: 1 1 auto;
-    min-height: 0;
     width: 100%;
-    overflow: hidden;
+    height: 100%;
+    min-height: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    display: grid;
+    place-items: center;
+    container-type: size;
+}
+
+.musculos-vistas .atlas {
+    display: block;
+    width: min(100cqw, calc(100cqh * var(--proporcion-figura, 0.452)));
+    height: auto;
+    aspect-ratio: var(--proporcion-figura, 0.452);
     border-radius: 12px;
     background: #071018;
     border: 1px solid rgba(120, 190, 210, 0.18);
 }
 
-.musculos-vistas img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    object-position: center center;
-    object-view-box: inset(0.5% 22% 0.5% 22%);
-    background: transparent;
+.atlas-region {
+    fill: transparent;
+    stroke: rgba(36, 50, 63, 0.4);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+}
+
+.atlas-region.principal {
+    fill: #28f0e7;
+    fill-opacity: 0.55;
+}
+
+.atlas-region.secundario {
+    fill: #8ee6b4;
+    fill-opacity: 0.5;
 }
 
 .musculos-vistas figcaption {
@@ -311,85 +312,9 @@ h1 {
     text-transform: uppercase;
 }
 
-.musculos-fondo {
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-    background: rgba(4, 8, 16, 0.55);
-}
-
-.musculos-fondo[hidden],
-.musculos-panel[hidden],
 .musculos-leyenda[hidden],
 #musculos-vacio[hidden] {
     display: none;
-}
-
-.musculos-panel {
-    position: fixed;
-    z-index: 40;
-    width: min(280px, calc(100vw - 24px));
-    max-height: min(360px, calc(100dvh - 24px));
-    display: flex;
-    flex-direction: column;
-    padding: 12px 14px 14px;
-    border-radius: 16px;
-    background: rgba(12, 22, 38, 0.98);
-    border: 1px solid rgba(120, 190, 210, 0.35);
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
-    overflow: auto;
-}
-
-.musculos-panel.es-hoja {
-    left: 0;
-    right: 0;
-    bottom: 0;
-    top: auto;
-    width: auto;
-    max-height: min(70dvh, 420px);
-    border-radius: 18px 18px 0 0;
-    padding-bottom: calc(16px + env(safe-area-inset-bottom));
-}
-
-.musculos-panel-cabeza {
-    position: sticky;
-    top: -12px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin: -12px -14px 10px;
-    padding: 12px 10px 8px 14px;
-    background: rgba(12, 22, 38, 0.98);
-}
-
-.musculos-panel h3 {
-    margin: 0;
-    font-size: 0.95rem;
-    font-weight: 600;
-}
-
-.musculos-cerrar {
-    width: 32px;
-    min-height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: #d7fbff;
-    display: grid;
-    place-items: center;
-}
-
-.musculos-cerrar svg {
-    width: 14px;
-    height: 14px;
-    display: block;
-}
-
-.musculos-cerrar:hover {
-    background: rgba(30, 200, 212, 0.16);
-    color: #1ec8d4;
 }
 
 .musculos-leyenda {
@@ -401,28 +326,16 @@ h1 {
     gap: 8px;
 }
 
-.musculos-modos {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-bottom: 10px;
-}
-
-.musculos-modos button,
 .musculo-opcion {
+    width: 100%;
     min-height: 40px;
     padding: 8px 10px;
     border-radius: 10px;
-    font-size: 0.82rem;
-    text-align: left;
-}
-
-.musculo-opcion {
-    width: 100%;
     display: flex;
     align-items: center;
     gap: 10px;
     font-size: 0.95rem;
+    text-align: left;
 }
 
 .musculos-leyenda li {
@@ -437,8 +350,8 @@ h1 {
 }
 
 .punto-principal {
-    background: #2ef2d2;
-    box-shadow: 0 0 8px rgba(46, 242, 210, 0.65);
+    background: #28f0e7;
+    box-shadow: 0 0 8px rgba(40, 240, 231, 0.65);
 }
 
 .punto-secundario {
@@ -453,12 +366,11 @@ h1 {
 }
 
 #visor {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
-    height: auto;
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 0;
+    height: 100%;
 }
 
 #estado {
@@ -474,9 +386,12 @@ h1 {
 }
 
 .vista-barra {
+    position: absolute;
+    z-index: 2;
+    top: 10px;
+    right: 10px;
     display: flex;
-    flex: 0 0 auto;
-    margin-top: 8px;
+    margin: 0;
 }
 
 #restablecer-vista {
@@ -493,11 +408,13 @@ h1 {
     flex-wrap: nowrap;
     gap: 10px;
     align-items: center;
-    align-self: flex-start;
-    flex: 0 0 auto;
-    width: min(380px, 100%);
+    position: absolute;
+    z-index: 2;
+    left: 10px;
+    bottom: 10px;
+    width: min(420px, calc(100% - 20px));
     min-width: 0;
-    margin-top: 8px;
+    margin: 0;
     padding: 4px 8px 4px 4px;
     background: var(--panel);
     border: 1px solid var(--border);
@@ -616,6 +533,18 @@ button:disabled {
     cursor: not-allowed;
 }
 
+@media (max-width: 1180px) {
+    .escenario {
+        grid-template-columns: minmax(360px, 1.5fr) minmax(240px, 0.72fr);
+        grid-template-rows: minmax(0, 1fr) auto;
+    }
+
+    .atlas-info {
+        grid-column: 1 / -1;
+        max-height: 168px;
+    }
+}
+
 @media (max-width: 860px) {
     .visor-cabecera {
         padding: 8px 12px 4px;
@@ -640,40 +569,22 @@ button:disabled {
     }
 
     .escenario {
+        display: flex;
         flex-direction: column;
+        overflow: auto;
         gap: 8px;
         padding: 0 10px 8px;
     }
 
     .escena {
-        position: relative;
-        flex: 1 1 auto;
-        min-height: 0;
-        overflow: hidden;
-    }
-
-    #visor {
-        position: absolute;
-        top: 0;
-        left: 0;
-        z-index: 0;
-        width: 100%;
-        height: calc(100% - 64px);
-        flex: none;
-    }
-
-    .sexos,
-    .vista-barra,
-    .controles {
-        position: absolute;
-        z-index: 2;
-        margin: 0;
+        flex: 0 0 auto;
+        height: 64dvh;
+        min-height: 320px;
     }
 
     .sexos {
         top: 8px;
         left: 8px;
-        max-width: calc(100% - 120px);
     }
 
     .sexos button {
@@ -695,23 +606,36 @@ button:disabled {
         border-radius: 12px;
     }
 
-    .lateral {
-        width: auto;
-        flex: 0 1 auto;
-        max-height: 96px;
-        overflow: auto;
-    }
-
     .musculos {
         flex: 0 0 auto;
-        padding: 8px 8px 6px;
-    }
-
-    .instrucciones {
-        margin-top: 8px;
+        height: auto;
+        min-height: 0;
+        padding: 10px 10px 8px;
     }
 
     .musculos-vistas {
-        display: none;
+        display: flex;
+        flex-direction: column;
+        flex: none;
+        height: auto;
+        gap: 12px;
+    }
+
+    .musculos-vistas figure {
+        height: auto;
+        min-height: 0;
+        flex: none;
+        grid-template-rows: auto auto;
+    }
+
+    .musculos-vistas .recorte {
+        height: min(46dvh, 520px);
+        width: min(100%, 280px);
+    }
+
+    .atlas-info {
+        flex: 0 0 auto;
+        max-height: none;
+        overflow: visible;
     }
 }

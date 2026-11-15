@@ -1,12 +1,15 @@
+import hashlib
 import json
 import os
+import re
+import secrets
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Cookie, FastAPI, Header, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -20,9 +23,8 @@ app = FastAPI(
     version="2.0.2",
 )
 
-# CORS: el HUD en :8000 es same-origin (no usa esto). :3000 es Live Server.
-# credentials=False: la sesión v1 es localStorage, no cookie. * + credentials
-# es inválido en el navegador y peligroso el día que haya login.
+# CORS: el HUD en :8000 es same-origin. :3000 es Live Server.
+# Orígenes concretos, nunca "*": la sesión va en cookie.
 _ORIGENES_HUD = (
     "http://127.0.0.1:8000",
     "http://localhost:8000",
@@ -32,9 +34,9 @@ _ORIGENES_HUD = (
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(_ORIGENES_HUD),
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 # ==========================================
@@ -412,6 +414,337 @@ def guardar_feedback(body: FeedbackIn):
         _escribir_historial_feedback(historial)
         total = len(historial)
     return {"ok": True, "total": total}
+
+
+# ==========================================
+# 7. CUENTA Y DOCUMENTO DE LA RUTINA
+# Tablas aparte de ejercicios. cargar_db.py no las borra.
+# Una rutina por cuenta. La primera cuenta se queda el plan que ya existía.
+# ==========================================
+COOKIE_SESION = "biocinetica_sesion"
+_DURACION_SESION = timedelta(days=30)
+_USUARIO_RE = re.compile(r"^[\w. -]{3,40}$", re.UNICODE)
+
+
+class Credenciales(BaseModel):
+    usuario: str = Field(min_length=1, max_length=40)
+    clave: str = Field(min_length=1, max_length=72)
+
+
+class EjercicioPlan(BaseModel):
+    id: int
+    nota: str = Field(default="", max_length=200)
+    tituloEs: str = Field(default="", max_length=300)
+    tituloEn: str = Field(default="", max_length=300)
+    muscleId: str = Field(default="", max_length=40)
+
+
+class DiaPlan(BaseModel):
+    nombre: str = Field(default="", max_length=40)
+    ejercicios: list[EjercicioPlan] = Field(default_factory=list, max_length=80)
+
+
+class PlanDocumento(BaseModel):
+    abierta: bool = False
+    diaActivo: int = Field(default=0, ge=0)
+    dias: list[DiaPlan] = Field(default_factory=list, max_length=31)
+
+
+def _credenciales_limpias(body: Credenciales):
+    usuario = " ".join(body.usuario.split())
+    if not _USUARIO_RE.fullmatch(usuario):
+        raise HTTPException(
+            status_code=400,
+            detail="El usuario necesita entre 3 y 40 letras o números.",
+        )
+    if len(body.clave) < 6:
+        raise HTTPException(
+            status_code=400,
+            detail="La contraseña necesita al menos 6 caracteres.",
+        )
+    return usuario
+
+
+def _hash_clave(clave: str, sal: bytes) -> str:
+    return hashlib.pbkdf2_hmac("sha256", clave.encode("utf-8"), sal, 200_000).hex()
+
+
+def _poner_cookie(response: Response, token: str):
+    response.set_cookie(
+        key=COOKIE_SESION,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=int(_DURACION_SESION.total_seconds()),
+        path="/",
+    )
+
+
+def _asegurar_tablas_cuenta(conn):
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS usuarios (
+            id INTEGER PRIMARY KEY,
+            usuario TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            sal TEXT NOT NULL,
+            clave_hash TEXT NOT NULL,
+            creado TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sesiones (
+            token TEXT PRIMARY KEY,
+            usuario_id INTEGER NOT NULL,
+            expira TEXT NOT NULL
+        )
+        """
+    )
+    columnas = {row[1] for row in conn.execute("PRAGMA table_info(plan_documento)")}
+    if not columnas:
+        conn.execute(
+            """
+            CREATE TABLE plan_documento (
+                usuario_id INTEGER PRIMARY KEY,
+                documento TEXT NOT NULL,
+                actualizado TEXT NOT NULL
+            )
+            """
+        )
+        return
+    if "usuario_id" in columnas:
+        return
+    conn.execute("ALTER TABLE plan_documento RENAME TO plan_huerfano")
+    conn.execute(
+        """
+        CREATE TABLE plan_documento (
+            usuario_id INTEGER PRIMARY KEY,
+            documento TEXT NOT NULL,
+            actualizado TEXT NOT NULL
+        )
+        """
+    )
+
+
+def _reclamar_plan_huerfano(conn, usuario_id: int):
+    if conn.execute(
+        "SELECT 1 FROM plan_documento WHERE usuario_id = ?",
+        (usuario_id,),
+    ).fetchone():
+        return
+    tablas = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "plan_huerfano" not in tablas:
+        return
+    fila = conn.execute(
+        "SELECT documento, actualizado FROM plan_huerfano WHERE id = 1"
+    ).fetchone()
+    if fila is None:
+        return
+    conn.execute(
+        """
+        INSERT INTO plan_documento (usuario_id, documento, actualizado)
+        VALUES (?, ?, ?)
+        """,
+        (usuario_id, fila["documento"], fila["actualizado"]),
+    )
+    conn.execute("DELETE FROM plan_huerfano WHERE id = 1")
+
+
+def _abrir_sesion(conn, response: Response, usuario_id: int):
+    _reclamar_plan_huerfano(conn, usuario_id)
+    token = secrets.token_urlsafe(32)
+    expira = (datetime.now(timezone.utc) + _DURACION_SESION).isoformat()
+    conn.execute(
+        "INSERT INTO sesiones (token, usuario_id, expira) VALUES (?, ?, ?)",
+        (token, usuario_id, expira),
+    )
+    conn.commit()
+    _poner_cookie(response, token)
+    return token
+
+
+def _usuario_por_token(conn, token: Optional[str]):
+    if not token:
+        return None
+    fila = conn.execute(
+        """
+        SELECT u.id, u.usuario, s.expira
+        FROM sesiones s
+        JOIN usuarios u ON u.id = s.usuario_id
+        WHERE s.token = ?
+        """,
+        (token,),
+    ).fetchone()
+    if fila is None:
+        return None
+    expira = datetime.fromisoformat(fila["expira"])
+    if expira.tzinfo is None:
+        expira = expira.replace(tzinfo=timezone.utc)
+    if expira < datetime.now(timezone.utc):
+        conn.execute("DELETE FROM sesiones WHERE token = ?", (token,))
+        conn.commit()
+        return None
+    return {"id": fila["id"], "usuario": fila["usuario"]}
+
+
+def _token_de_la_peticion(
+    biocinetica_sesion: Optional[str],
+    authorization: Optional[str],
+) -> Optional[str]:
+    if authorization and authorization.lower().startswith("bearer "):
+        bearer = authorization[7:].strip()
+        if bearer:
+            return bearer
+    return biocinetica_sesion or None
+
+
+def _exigir_usuario(conn, token: Optional[str]):
+    usuario = _usuario_por_token(conn, token)
+    if usuario is None:
+        raise HTTPException(status_code=401, detail="Entra con tu cuenta.")
+    return usuario
+
+
+def _documento_publico(body: PlanDocumento):
+    dias = [dia.model_dump() for dia in body.dias]
+    activo = body.diaActivo if dias and body.diaActivo < len(dias) else 0
+    return {
+        "abierta": bool(body.abierta and dias),
+        "diaActivo": activo,
+        "dias": dias,
+    }
+
+
+def _exigir_base():
+    if not os.path.exists(DB_PATH):
+        raise HTTPException(status_code=404, detail="Base de datos no encontrada")
+
+
+@app.post("/api/cuenta")
+def crear_cuenta(body: Credenciales, response: Response):
+    """Crea la cuenta y deja la sesión abierta. La primera se queda el plan anterior."""
+    _exigir_base()
+    usuario = _credenciales_limpias(body)
+    sal = secrets.token_bytes(16)
+    creado = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as conn:
+        _asegurar_tablas_cuenta(conn)
+        try:
+            cursor = conn.execute(
+                """
+                INSERT INTO usuarios (usuario, sal, clave_hash, creado)
+                VALUES (?, ?, ?, ?)
+                """,
+                (usuario, sal.hex(), _hash_clave(body.clave, sal), creado),
+            )
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=409, detail="Ese usuario ya existe.")
+        usuario_id = cursor.lastrowid
+        token = _abrir_sesion(conn, response, usuario_id)
+    return {"usuario": {"id": usuario_id, "usuario": usuario}, "token": token}
+
+
+@app.post("/api/sesion")
+def abrir_sesion(body: Credenciales, response: Response):
+    _exigir_base()
+    usuario = _credenciales_limpias(body)
+    with get_db_connection() as conn:
+        _asegurar_tablas_cuenta(conn)
+        fila = conn.execute(
+            "SELECT id, sal, clave_hash FROM usuarios WHERE usuario = ? COLLATE NOCASE",
+            (usuario,),
+        ).fetchone()
+        if fila is None:
+            raise HTTPException(status_code=401, detail="Usuario o contraseña no coinciden.")
+        calculado = _hash_clave(body.clave, bytes.fromhex(fila["sal"]))
+        if not secrets.compare_digest(calculado, fila["clave_hash"]):
+            raise HTTPException(status_code=401, detail="Usuario o contraseña no coinciden.")
+        token = _abrir_sesion(conn, response, fila["id"])
+        nombre = conn.execute(
+            "SELECT usuario FROM usuarios WHERE id = ?",
+            (fila["id"],),
+        ).fetchone()["usuario"]
+    return {"usuario": {"id": fila["id"], "usuario": nombre}, "token": token}
+
+
+@app.get("/api/sesion")
+def leer_sesion(
+    biocinetica_sesion: Optional[str] = Cookie(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    _exigir_base()
+    with get_db_connection() as conn:
+        _asegurar_tablas_cuenta(conn)
+        usuario = _usuario_por_token(conn, _token_de_la_peticion(biocinetica_sesion, authorization))
+    return {"usuario": usuario}
+
+
+@app.post("/api/sesion/cerrar")
+def cerrar_sesion(
+    response: Response,
+    biocinetica_sesion: Optional[str] = Cookie(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    _exigir_base()
+    token = _token_de_la_peticion(biocinetica_sesion, authorization)
+    with get_db_connection() as conn:
+        _asegurar_tablas_cuenta(conn)
+        if token:
+            conn.execute("DELETE FROM sesiones WHERE token = ?", (token,))
+            conn.commit()
+    response.delete_cookie(COOKIE_SESION, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/plan")
+def obtener_plan(
+    biocinetica_sesion: Optional[str] = Cookie(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    """La rutina de quien entró. Otra cuenta no la recibe."""
+    _exigir_base()
+    with get_db_connection() as conn:
+        _asegurar_tablas_cuenta(conn)
+        usuario = _exigir_usuario(conn, _token_de_la_peticion(biocinetica_sesion, authorization))
+        fila = conn.execute(
+            "SELECT documento FROM plan_documento WHERE usuario_id = ?",
+            (usuario["id"],),
+        ).fetchone()
+    if fila is None:
+        return {"documento": None}
+    try:
+        dato = json.loads(fila["documento"])
+    except json.JSONDecodeError:
+        return {"documento": None}
+    return {"documento": dato}
+
+
+@app.post("/api/plan")
+def guardar_plan(
+    body: PlanDocumento,
+    biocinetica_sesion: Optional[str] = Cookie(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    """Guarda la rutina solo en la cuenta de la sesión."""
+    _exigir_base()
+    documento = _documento_publico(body)
+    texto = json.dumps(documento, ensure_ascii=False)
+    with get_db_connection() as conn:
+        _asegurar_tablas_cuenta(conn)
+        usuario = _exigir_usuario(conn, _token_de_la_peticion(biocinetica_sesion, authorization))
+        conn.execute(
+            """
+            INSERT INTO plan_documento (usuario_id, documento, actualizado)
+            VALUES (?, ?, ?)
+            ON CONFLICT(usuario_id) DO UPDATE SET
+                documento = excluded.documento,
+                actualizado = excluded.actualizado
+            """,
+            (usuario["id"], texto, datetime.now(timezone.utc).isoformat()),
+        )
+        conn.commit()
+    return {"ok": True, "documento": documento}
 
 
 # El mount en "/" va AL FINAL: si va antes, tapa /api/*.

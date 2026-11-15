@@ -87,6 +87,7 @@ def cargar():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     try:
+        # Solo el catálogo. usuarios, sesiones y plan_documento no se tocan.
         conn.execute("DROP TABLE IF EXISTS ejercicios")
         conn.execute(_sql_create(list(df.columns)))
         df.to_sql("ejercicios", conn, if_exists="append", index=False)

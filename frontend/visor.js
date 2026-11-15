@@ -3,6 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { catalogoVisor } from "./visor-catalogo.js?v=zapatos";
 import { zonaMuscular } from "./visor-musculos.js?v=senales";
+import { atlasRegiones } from "./visor-atlas.js?v=regiones3";
 import { colocarSenales, tieneMascara } from "./visor-senales.js?v=seleccion3";
 import { instruccionesDe } from "./visor-instrucciones.js?v=idioma1";
 import { familiaDe, prepararClips } from "./visor-poses.js?v=brazos2";
@@ -30,17 +31,11 @@ const textos = {
         progreso: "Progreso",
         velocidad: "Velocidad",
         musculos: "Músculos trabajados",
-        verMusculos: "Ver músculos",
         frente: "Frente",
         espalda: "Espalda",
         instrucciones: "Instrucciones",
         sinInstrucciones: "Este ejercicio todavía no tiene instrucciones.",
         panelMusculos: "Músculos del ejercicio",
-        cerrar: "Cerrar",
-        mostrarTodos: "Mostrar todos",
-        sinResaltado: "Sin resaltado",
-        verFrente: "Ver frente",
-        verEspalda: "Ver espalda",
         sinMusculos: "Este ejercicio no tiene músculos asociados.",
         sinMarca: "sin marca en el avatar",
         noEjercicio: "No se encontró ese ejercicio.",
@@ -68,17 +63,11 @@ const textos = {
         progreso: "Progress",
         velocidad: "Speed",
         musculos: "Muscles worked",
-        verMusculos: "View muscles",
         frente: "Front",
         espalda: "Back",
         instrucciones: "Instructions",
         sinInstrucciones: "This exercise does not have instructions yet.",
         panelMusculos: "Exercise muscles",
-        cerrar: "Close",
-        mostrarTodos: "Show all",
-        sinResaltado: "No highlight",
-        verFrente: "View front",
-        verEspalda: "View back",
         sinMusculos: "This exercise has no linked muscles.",
         sinMarca: "no mark on the avatar",
         noEjercicio: "That exercise was not found.",
@@ -156,7 +145,6 @@ controls.dampingFactor = 0.08;
 controls.enablePan = false;
 controls.minPolarAngle = THREE.MathUtils.degToRad(60);
 controls.maxPolarAngle = THREE.MathUtils.degToRad(105);
-
 scene.add(new THREE.HemisphereLight(0xe8eef8, 0x162033, 0.9));
 const clave = new THREE.DirectionalLight(0xffffff, 2.3);
 clave.position.set(1.6, 2.6, 2.4);
@@ -444,22 +432,16 @@ function aplicarInterfaz() {
     ponerTexto("#musculos-titulo", "musculos");
     ponerTexto("#instrucciones-titulo", "instrucciones");
     ponerTexto("#instrucciones-vacio", "sinInstrucciones");
-    ponerTexto("#musculos-panel-titulo", "panelMusculos");
-    ponerTexto("#musculos-todos", "mostrarTodos");
-    ponerTexto("#musculos-ninguno", "sinResaltado");
-    ponerTexto("#mirar-frente", "verFrente");
-    ponerTexto("#mirar-espalda", "verEspalda");
+    ponerTexto("#ficha-musculos-titulo", "panelMusculos");
     ponerTexto("#musculos-vacio", "sinMusculos");
     document.querySelectorAll(".musculos-vistas figcaption").forEach((el, indice) => {
         el.textContent = tx(indice === 0 ? "frente" : "espalda");
     });
     ponerTextoFinal("[data-sexo='mujer']", "mujer");
     ponerTextoFinal("[data-sexo='hombre']", "hombre");
-    ponerTextoFinal("#ver-musculos", "verMusculos");
     document.querySelector(".sexos")?.setAttribute("aria-label", tx("personaje"));
     document.querySelector(".controles")?.setAttribute("aria-label", tx("animacion"));
     progreso.setAttribute("aria-label", tx("progreso"));
-    document.querySelector("#cerrar-musculos")?.setAttribute("aria-label", tx("cerrar"));
     aplicarVelocidad(velocidad);
     actualizarPlay();
 }
@@ -529,15 +511,63 @@ const vistasFigura = {
     },
 };
 
+function medidasFigura(sexoFigura) {
+    return sexoFigura === "hombre"
+        ? { ancho: 768, alto: 1024 }
+        : { ancho: 819, alto: 1024 };
+}
+
+function aplicarFoto(svg, href, medidas, alt) {
+    const { ancho, alto } = medidas;
+    svg.setAttribute("viewBox", `${ancho * 0.22} ${alto * 0.005} ${ancho * 0.56} ${alto * 0.99}`);
+    document.querySelector(".musculos-vistas")?.style.setProperty(
+        "--proporcion-figura",
+        String((ancho * 0.56) / (alto * 0.99)),
+    );
+    svg.setAttribute("aria-label", alt);
+    const foto = svg.querySelector("image");
+    foto.setAttribute("href", href);
+    foto.setAttribute("width", String(ancho));
+    foto.setAttribute("height", String(alto));
+}
+
 function pintarVistas() {
     const par = vistasFigura[sexo] || vistasFigura.mujer;
-    const frente = document.querySelector("#vista-frente");
-    const espalda = document.querySelector("#vista-espalda");
+    const medidas = medidasFigura(sexo);
     const etiqueta = tx(sexo === "hombre" ? "hombre" : "mujer");
-    frente.src = par.frente;
-    frente.alt = idioma === "EN" ? `${etiqueta}, front view` : `${etiqueta} de frente`;
-    espalda.src = par.espalda;
-    espalda.alt = idioma === "EN" ? `${etiqueta}, back view` : `${etiqueta} de espalda`;
+    aplicarFoto(
+        document.querySelector("#vista-frente"),
+        par.frente,
+        medidas,
+        idioma === "EN" ? `${etiqueta}, front view` : `${etiqueta} de frente`,
+    );
+    aplicarFoto(
+        document.querySelector("#vista-espalda"),
+        par.espalda,
+        medidas,
+        idioma === "EN" ? `${etiqueta}, back view` : `${etiqueta} de espalda`,
+    );
+    pintarAtlas();
+}
+
+
+function pintarAtlas() {
+    const regiones = atlasRegiones[sexo] || {};
+    const activos = new Map(musculosActivos.map((musculo) => [musculo.id, musculo.papel]));
+    ["frente", "espalda"].forEach((lado) => {
+        const grupo = document.querySelector(`#zonas-${lado}`);
+        if (!grupo) return;
+        grupo.replaceChildren();
+        const mapa = regiones[lado] || {};
+        Object.entries(mapa).forEach(([id, d]) => {
+            const papel = activos.get(id);
+            if (!papel) return;
+            const trazo = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            trazo.setAttribute("d", d);
+            trazo.setAttribute("class", `atlas-region ${papel}`);
+            grupo.append(trazo);
+        });
+    });
 }
 
 pintarVistas();
@@ -617,6 +647,7 @@ function pintarMusculos(ficha, esSentadilla) {
         leyenda.hidden = true;
         vacio.hidden = false;
         pintarSeleccion();
+        pintarAtlas();
         return;
     }
     vacio.hidden = true;
@@ -643,109 +674,14 @@ function pintarMusculos(ficha, esSentadilla) {
         leyenda.append(item);
     });
     pintarSeleccion();
+    pintarAtlas();
 }
 
 function iniciarPanelMusculos() {
-    const boton = document.querySelector("#ver-musculos");
-    const panel = document.querySelector("#musculos-panel");
-    const fondo = document.querySelector("#musculos-fondo");
-    const cerrar = document.querySelector("#cerrar-musculos");
-    let focoPrevio = null;
-
-    function abierto() {
-        return !panel.hidden;
-    }
-
-    function focosDelPanel() {
-        return [...panel.querySelectorAll("button, a, [href], input, [tabindex]")].filter((el) => !el.disabled && el.tabIndex !== -1);
-    }
-
-    function colocarPanel() {
-        panel.classList.remove("es-hoja");
-        panel.style.top = "";
-        panel.style.left = "";
-        fondo.hidden = true;
-        const margen = 8;
-        const ancho = panel.offsetWidth;
-        const alto = panel.offsetHeight;
-        const rect = boton.getBoundingClientRect();
-        const abajo = window.innerHeight - rect.bottom - margen;
-        const arriba = rect.top - margen;
-        const estrecho = window.innerWidth <= 640;
-        if (estrecho || (abajo < alto && arriba < alto)) {
-            panel.classList.add("es-hoja");
-            fondo.hidden = false;
-            return;
-        }
-        const top = abajo >= alto || abajo >= arriba ? rect.bottom + margen : rect.top - alto - margen;
-        let left = rect.right - ancho;
-        left = Math.max(margen, Math.min(left, window.innerWidth - ancho - margen));
-        panel.style.top = `${Math.max(margen, top)}px`;
-        panel.style.left = `${left}px`;
-    }
-
-    function abrir() {
-        if (abierto()) return;
-        focoPrevio = document.activeElement;
-        panel.hidden = false;
-        boton.setAttribute("aria-expanded", "true");
-        colocarPanel();
-        cerrar.focus();
-    }
-
-    function ocultar(devolverFoco) {
-        if (!abierto()) return;
-        panel.hidden = true;
-        fondo.hidden = true;
-        panel.classList.remove("es-hoja");
-        boton.setAttribute("aria-expanded", "false");
-        if (devolverFoco && focoPrevio && document.contains(focoPrevio)) focoPrevio.focus();
-    }
-
-    function alternar() {
-        if (abierto()) ocultar();
-        else abrir();
-    }
-
-    boton.addEventListener("click", alternar);
-    document.querySelector("#musculos-todos").addEventListener("click", () => elegirMarca("todos"));
-    document.querySelector("#musculos-ninguno").addEventListener("click", () => elegirMarca("ninguno"));
-    document.querySelector("#mirar-frente").addEventListener("click", () => mirarLado("frente"));
-    document.querySelector("#mirar-espalda").addEventListener("click", () => mirarLado("espalda"));
     document.querySelector("#musculos-leyenda").addEventListener("click", (evento) => {
         const opcion = evento.target.closest("[data-musculo]");
         if (!opcion || opcion.disabled) return;
         elegirMarca(opcion.dataset.musculo);
-    });
-    cerrar.addEventListener("click", () => ocultar(true));
-    fondo.addEventListener("click", () => ocultar(true));
-    document.addEventListener("pointerdown", (evento) => {
-        if (!abierto()) return;
-        if (panel.contains(evento.target) || boton.contains(evento.target) || fondo.contains(evento.target)) return;
-        ocultar(false);
-    });
-    document.addEventListener("keydown", (evento) => {
-        if (!abierto()) return;
-        if (evento.key === "Escape") {
-            evento.preventDefault();
-            ocultar(true);
-            return;
-        }
-        if (evento.key !== "Tab") return;
-        const focos = focosDelPanel();
-        if (!focos.length) return;
-        const primero = focos[0];
-        const ultimo = focos[focos.length - 1];
-        if (evento.shiftKey && document.activeElement === primero) {
-            evento.preventDefault();
-            ultimo.focus();
-        } else if (!evento.shiftKey && document.activeElement === ultimo) {
-            evento.preventDefault();
-            primero.focus();
-        }
-    });
-    window.addEventListener("resize", () => {
-        if (abierto()) colocarPanel();
     });
 }
 

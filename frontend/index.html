@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cyber-HUD</title>
-    <link rel="stylesheet" href="style.css?v=dial3">
+    <link rel="stylesheet" href="style.css?v=elegir1">
 </head>
 <body>
     <a class="skip-link" href="#catalogo" data-i18n="skipCatalog">Saltar al catálogo</a>
@@ -17,17 +17,107 @@
                 <h1>Cyber-HUD</h1>
             </div>
         </div>
-        <div
-            id="lang-switch"
-            class="lang-switch"
-            role="group"
-            data-i18n-aria="langGroup"
-            aria-label="Idioma"
-        >
-            <button type="button" id="btn-es" class="lang-btn is-active" aria-pressed="true">ES</button>
-            <button type="button" id="btn-en" class="lang-btn" aria-pressed="false">EN</button>
+        <div class="hud-session">
+            <p id="cuenta-nombre" class="cuenta-nombre" hidden></p>
+            <button type="button" id="btn-salir" class="lang-btn" hidden data-i18n="cuentaSalir">Salir</button>
+            <button type="button" id="btn-entrar" class="lang-btn" data-i18n="cuentaEntrar" aria-haspopup="dialog" aria-controls="cuenta-panel">Entrar</button>
+            <div
+                id="lang-switch"
+                class="lang-switch"
+                role="group"
+                data-i18n-aria="langGroup"
+                aria-label="Idioma"
+            >
+                <button type="button" id="btn-es" class="lang-btn is-active" aria-pressed="true">ES</button>
+                <button type="button" id="btn-en" class="lang-btn" aria-pressed="false">EN</button>
+            </div>
         </div>
     </header>
+
+    <dialog id="cuenta-panel" class="cuenta-panel" aria-labelledby="cuenta-titulo">
+        <span class="cuenta-esquina cuenta-esquina--tr" aria-hidden="true"></span>
+        <span class="cuenta-esquina cuenta-esquina--bl" aria-hidden="true"></span>
+        <button type="button" id="cuenta-cerrar" class="cuenta-cerrar" data-i18n-aria="cuentaCerrar" aria-label="Cerrar">×</button>
+        <div class="cuenta-marca">
+            <img class="logo" src="logo.png" alt="">
+            <p class="hud-kicker">Fitness OS</p>
+            <p class="cuenta-wordmark">Cyber-HUD</p>
+        </div>
+        <div class="cuenta-separador" aria-hidden="true"></div>
+        <h2 id="cuenta-titulo" data-i18n="cuentaTitulo">Inicia sesión</h2>
+        <p class="cuenta-ayuda" data-i18n="cuentaAyuda">Accede a tu rutina y guarda tu progreso.</p>
+        <form id="cuenta-form" class="cuenta-form">
+            <label class="cuenta-etiqueta" for="cuenta-usuario" data-i18n="cuentaUsuario">Usuario</label>
+            <div class="cuenta-campo">
+                <svg class="cuenta-icono" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 19.2c1.2-3 3.4-4.4 6.5-4.4s5.3 1.4 6.5 4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <input id="cuenta-usuario" name="usuario" autocomplete="username" maxlength="40" required data-i18n-placeholder="cuentaUsuarioPh" placeholder="Ingresa tu usuario">
+            </div>
+            <label class="cuenta-etiqueta" for="cuenta-clave" data-i18n="cuentaClave">Contraseña</label>
+            <div class="cuenta-campo">
+                <svg class="cuenta-icono" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="10.5" width="12" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 10.5V8.2a3.5 3.5 0 0 1 7 0v2.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <input id="cuenta-clave" type="password" name="clave" autocomplete="current-password" maxlength="72" required data-i18n-placeholder="cuentaClavePh" placeholder="Ingresa tu contraseña">
+                <button type="button" class="cuenta-ver" data-objetivo="cuenta-clave" aria-pressed="false" data-i18n-aria="cuentaVerClave" aria-label="Mostrar contraseña">
+                    <svg class="cuenta-ojo cuenta-ojo--ver" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6.2 6.5 12 6.5 21.5 12 21.5 12 17.8 17.5 12 17.5 2.5 12 2.5 12Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                    <svg class="cuenta-ojo cuenta-ojo--oculto" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5 19.5 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M9.2 7.2A8.8 8.8 0 0 1 12 6.5c5.8 0 9.5 5.5 9.5 5.5a16 16 0 0 1-3.2 3.6M14.6 14.8A2.6 2.6 0 0 1 12 14.6M6.4 8.8A16 16 0 0 0 2.5 12S6.2 17.5 12 17.5a8 8 0 0 0 2.4-.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                </button>
+            </div>
+            <p id="cuenta-error" class="cuenta-error" role="alert"></p>
+            <button type="submit" class="cuenta-entrar"><span data-i18n="cuentaEntrar">Entrar</span><span aria-hidden="true">→</span></button>
+            <button type="button" id="cuenta-crear" class="cuenta-crear" data-i18n="cuentaCrear">Crear cuenta</button>
+        </form>
+        <form id="cuenta-registro" class="cuenta-form" hidden>
+            <label class="cuenta-etiqueta" for="cuenta-nuevo" data-i18n="cuentaUsuario">Usuario</label>
+            <div class="cuenta-campo">
+                <svg class="cuenta-icono" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 19.2c1.2-3 3.4-4.4 6.5-4.4s5.3 1.4 6.5 4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <input id="cuenta-nuevo" name="usuario" autocomplete="username" maxlength="40" required data-i18n-placeholder="cuentaUsuarioPh" placeholder="Ingresa tu usuario">
+            </div>
+            <label class="cuenta-etiqueta" for="cuenta-nueva-clave" data-i18n="cuentaClave">Contraseña</label>
+            <div class="cuenta-campo">
+                <svg class="cuenta-icono" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="10.5" width="12" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 10.5V8.2a3.5 3.5 0 0 1 7 0v2.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <input id="cuenta-nueva-clave" type="password" name="clave" autocomplete="new-password" maxlength="72" required data-i18n-placeholder="cuentaClavePh" placeholder="Ingresa tu contraseña">
+                <button type="button" class="cuenta-ver" data-objetivo="cuenta-nueva-clave" aria-pressed="false" data-i18n-aria="cuentaVerClave" aria-label="Mostrar contraseña">
+                    <svg class="cuenta-ojo cuenta-ojo--ver" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6.2 6.5 12 6.5 21.5 12 21.5 12 17.8 17.5 12 17.5 2.5 12 2.5 12Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                    <svg class="cuenta-ojo cuenta-ojo--oculto" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5 19.5 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M9.2 7.2A8.8 8.8 0 0 1 12 6.5c5.8 0 9.5 5.5 9.5 5.5a16 16 0 0 1-3.2 3.6M14.6 14.8A2.6 2.6 0 0 1 12 14.6M6.4 8.8A16 16 0 0 0 2.5 12S6.2 17.5 12 17.5a8 8 0 0 0 2.4-.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                </button>
+            </div>
+            <label class="cuenta-etiqueta" for="cuenta-nueva-clave2" data-i18n="cuentaClave2">Confirmar contraseña</label>
+            <div class="cuenta-campo">
+                <svg class="cuenta-icono" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="10.5" width="12" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 10.5V8.2a3.5 3.5 0 0 1 7 0v2.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <input id="cuenta-nueva-clave2" type="password" name="clave2" autocomplete="new-password" maxlength="72" required data-i18n-placeholder="cuentaClave2Ph" placeholder="Vuelve a ingresar tu contraseña">
+                <button type="button" class="cuenta-ver" data-objetivo="cuenta-nueva-clave2" aria-pressed="false" data-i18n-aria="cuentaVerClave" aria-label="Mostrar contraseña">
+                    <svg class="cuenta-ojo cuenta-ojo--ver" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6.2 6.5 12 6.5 21.5 12 21.5 12 17.8 17.5 12 17.5 2.5 12 2.5 12Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                    <svg class="cuenta-ojo cuenta-ojo--oculto" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5 19.5 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M9.2 7.2A8.8 8.8 0 0 1 12 6.5c5.8 0 9.5 5.5 9.5 5.5a16 16 0 0 1-3.2 3.6M14.6 14.8A2.6 2.6 0 0 1 12 14.6M6.4 8.8A16 16 0 0 0 2.5 12S6.2 17.5 12 17.5a8 8 0 0 0 2.4-.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                </button>
+            </div>
+            <p id="cuenta-registro-error" class="cuenta-error" role="alert"></p>
+            <button type="submit" class="cuenta-entrar"><span data-i18n="cuentaCrear">Crear cuenta</span><span aria-hidden="true">→</span></button>
+            <button type="button" id="cuenta-volver" class="cuenta-crear" data-i18n="cuentaYaTengo">Ya tengo cuenta</button>
+        </form>
+    </dialog>
+
+    <nav class="hud-menu" data-i18n-aria="menuHerramientas" aria-label="Herramientas">
+        <button type="button" id="menu-crear-rutina" class="hud-menu__btn" data-i18n="planCrear" aria-haspopup="dialog" aria-controls="plan-panel">Crear rutina</button>
+    </nav>
+    <dialog id="plan-panel" class="plan-panel" aria-labelledby="plan-titulo">
+        <span class="cuenta-esquina cuenta-esquina--tr" aria-hidden="true"></span>
+        <span class="cuenta-esquina cuenta-esquina--bl" aria-hidden="true"></span>
+        <button type="button" id="plan-cerrar" class="cuenta-cerrar" data-i18n-aria="cuentaCerrar" aria-label="Cerrar">×</button>
+        <div class="plan-panel__cabeza">
+            <h2 id="plan-titulo" class="hud-heading" data-i18n="planTitulo">Rutina</h2>
+            <button type="button" id="plan-agregar-dia" class="plan-accion" data-i18n="planAgregarDia">Agregar día</button>
+            <button type="button" id="plan-volver" class="plan-accion" data-i18n="planVolver" hidden>Volver a la rutina</button>
+        </div>
+        <div id="plan-rutina">
+            <div id="plan-dias" class="plan-dias"></div>
+            <div id="plan-dia-editor"></div>
+        </div>
+        <div id="plan-elegir" class="plan-elegir" hidden>
+            <div id="plan-elegir-filtros"></div>
+            <p id="plan-elegir-estado" class="plan-vacio" role="status" hidden></p>
+            <div id="plan-elegir-lista"></div>
+            <div id="plan-elegir-paginas" class="hud-pagination"></div>
+        </div>
+    </dialog>
 
     <main class="hud-grid">
         <aside class="hud-column hud-column--bio" aria-labelledby="biocinetica-title">
@@ -142,7 +232,7 @@
 
         <section id="catalogo" class="hud-column hud-column--feed" aria-labelledby="catalogo-title">
             <h2 id="catalogo-title" class="hud-heading" data-i18n="catalogoTitle">CATÁLOGO DE EJERCICIOS</h2>
-            <fieldset class="catalog-filter">
+            <fieldset id="catalogo-equipo" class="catalog-filter">
                 <legend class="search-label" data-i18n="lblEquipo">EQUIPO</legend>
                 <div class="equip-dial" id="equip-dial" role="group" aria-labelledby="equip-current">
                     <div class="equip-dial__face" aria-hidden="true">
@@ -191,7 +281,7 @@
                 </div>
                 <div id="equip-icons" class="equip-dial__icons" role="group" data-i18n-aria="lblEquipo"></div>
             </fieldset>
-            <div class="search-container">
+            <div id="catalogo-busqueda" class="search-container">
                 <label class="search-label" for="hud-search-input" data-i18n="lblBusqueda">Buscar ejercicios</label>
                 <input
                     type="search"
@@ -277,6 +367,6 @@ Nota: Esta herramienta clasifica datos técnicos y no sustituye el consejo médi
         </form>
     </dialog>
 
-    <script src="app.js?v=equipotodos"></script>
+    <script src="app.js?v=elegir1"></script>
 </body>
 </html>
