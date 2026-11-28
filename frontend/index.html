@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cyber-HUD</title>
-    <link rel="stylesheet" href="style.css?v=elegir1">
+    <link rel="stylesheet" href="style.css?v=movil3">
 </head>
 <body>
     <a class="skip-link" href="#catalogo" data-i18n="skipCatalog">Saltar al catálogo</a>
@@ -107,15 +107,82 @@
             <button type="button" id="plan-agregar-dia" class="plan-accion" data-i18n="planAgregarDia">Agregar día</button>
             <button type="button" id="plan-volver" class="plan-accion" data-i18n="planVolver" hidden>Volver a la rutina</button>
         </div>
+        <div class="plan-cuerpo">
+        <div class="plan-herramientas">
         <div id="plan-rutina">
-            <div id="plan-dias" class="plan-dias"></div>
+            <div class="plan-movil-barra">
+                <div id="plan-dias" class="plan-dias"></div>
+                <button type="button" id="plan-ver-hoja" class="plan-ver-hoja" data-i18n="planVerHoja">Ver la hoja</button>
+            </div>
+            <section class="plan-propia" aria-labelledby="plan-logo-titulo">
+                <h3 id="plan-logo-titulo" class="plan-etiqueta" data-i18n="planLogo">Logo de la empresa</h3>
+                <img id="plan-logo-previa" alt="">
+                <p id="plan-logo-error" class="plan-imagen-error" role="alert" hidden></p>
+                <div class="plan-imagen-acciones">
+                    <label class="plan-subir">
+                        <input id="plan-logo-archivo" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+                        <span data-i18n="planSubirLogo">Subir logo</span>
+                    </label>
+                    <button type="button" id="plan-logo-quitar" class="plan-accion" data-i18n="planQuitarImagen" hidden>Quitar imagen</button>
+                </div>
+            </section>
+            <section class="plan-paciente" aria-labelledby="plan-paciente-titulo">
+                <h3 id="plan-paciente-titulo" class="plan-etiqueta" data-i18n="planPaciente">Paciente</h3>
+                <input id="plan-paciente" class="plan-input" type="text" maxlength="80" autocomplete="name" data-i18n-placeholder="planPacientePh" placeholder="Nombre del paciente">
+                <label class="plan-etiqueta" for="plan-paciente-info" data-i18n="planPacienteInfo">Información</label>
+                <textarea id="plan-paciente-info" class="plan-input" maxlength="400" rows="3" data-i18n-placeholder="planPacienteInfoPh" placeholder="Edad, objetivo u otra nota"></textarea>
+            </section>
+            <section class="plan-propia" aria-labelledby="plan-imagen-titulo">
+                <h3 id="plan-imagen-titulo" class="plan-etiqueta" data-i18n="planTuImagen">Tu imagen</h3>
+                <img id="plan-imagen-previa" alt="">
+                <p id="plan-imagen-error" class="plan-imagen-error" role="alert" hidden></p>
+                <div class="plan-imagen-acciones">
+                    <label class="plan-subir">
+                        <input id="plan-imagen-archivo" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+                        <span data-i18n="planSubirImagen">Subir imagen</span>
+                    </label>
+                    <button type="button" id="plan-imagen-quitar" class="plan-accion" data-i18n="planQuitarImagen" hidden>Quitar imagen</button>
+                </div>
+            </section>
+            <section class="plan-figura" aria-labelledby="plan-figura-titulo">
+                <div class="plan-figura__cabeza">
+                    <h3 id="plan-figura-titulo" class="plan-etiqueta" data-i18n="planMusculosFigura">Músculos trabajados</h3>
+                    <div class="plan-sexos" role="group" data-i18n-aria="planFigura" aria-label="Figura">
+                        <button type="button" data-figura="mujer" data-i18n="planMujer">Mujer</button>
+                        <button type="button" data-figura="hombre" data-i18n="planHombre">Hombre</button>
+                    </div>
+                </div>
+                <div id="plan-figuras" class="plan-figuras"></div>
+            </section>
             <div id="plan-dia-editor"></div>
+            <section class="plan-presentacion" aria-labelledby="plan-presentacion-titulo">
+                <h3 id="plan-presentacion-titulo" class="plan-etiqueta" data-i18n="planPresentacion">Presentación</h3>
+                <button type="button" id="plan-diapo-nueva" class="plan-sumar" data-i18n="planAgregarDiapositiva">Agregar diapositiva</button>
+                <p id="plan-diapo-error" class="plan-imagen-error" role="alert" hidden></p>
+                <div id="plan-diapositivas"></div>
+            </section>
+            <div class="plan-pdfs">
+                <button type="button" id="plan-pdf-dia" class="plan-pdf" data-i18n="planPdfDia">Descargar este día</button>
+                <button type="button" id="plan-pdf" class="plan-pdf" data-i18n="planPdf">Descargar rutina</button>
+            </div>
         </div>
         <div id="plan-elegir" class="plan-elegir" hidden>
             <div id="plan-elegir-filtros"></div>
             <p id="plan-elegir-estado" class="plan-vacio" role="status" hidden></p>
             <div id="plan-elegir-lista"></div>
             <div id="plan-elegir-paginas" class="hud-pagination"></div>
+        </div>
+        </div>
+        <aside class="plan-hoja-col" aria-labelledby="plan-hoja-titulo">
+            <div class="plan-hoja-barra">
+                <h3 id="plan-hoja-titulo" class="plan-etiqueta" data-i18n="planVista">Vista previa</h3>
+                <button type="button" id="plan-ver-editor" class="plan-accion plan-ver-editor" data-i18n="planEditarHoja">Editar</button>
+                <button type="button" id="plan-hoja-zoom" class="plan-accion" data-i18n="planAmpliar" aria-pressed="false">Ampliar</button>
+            </div>
+            <div id="plan-hoja-marco" class="plan-hoja-marco">
+                <div id="plan-hoja"></div>
+            </div>
+        </aside>
         </div>
     </dialog>
 
@@ -367,6 +434,6 @@ Nota: Esta herramienta clasifica datos técnicos y no sustituye el consejo médi
         </form>
     </dialog>
 
-    <script src="app.js?v=elegir1"></script>
+    <script src="app.js?v=movil2"></script>
 </body>
 </html>

@@ -437,6 +437,11 @@ class EjercicioPlan(BaseModel):
     tituloEs: str = Field(default="", max_length=300)
     tituloEn: str = Field(default="", max_length=300)
     muscleId: str = Field(default="", max_length=40)
+    imagen: str = Field(default="", max_length=180_000)
+    series: str = Field(default="", max_length=20)
+    repeticiones: str = Field(default="", max_length=20)
+    peso: str = Field(default="", max_length=30)
+    descanso: str = Field(default="", max_length=20)
 
 
 class DiaPlan(BaseModel):
@@ -444,10 +449,29 @@ class DiaPlan(BaseModel):
     ejercicios: list[EjercicioPlan] = Field(default_factory=list, max_length=80)
 
 
+class DiapositivaPlan(BaseModel):
+    tipo: str = Field(default="libre", max_length=12)
+    titulo: str = Field(default="", max_length=80)
+    texto: str = Field(default="", max_length=500)
+    imagen: str = Field(default="", max_length=180_000)
+    dia: int = Field(default=0, ge=0, le=30)
+    ejercicioId: int = 0
+
+
 class PlanDocumento(BaseModel):
     abierta: bool = False
     diaActivo: int = Field(default=0, ge=0)
     dias: list[DiaPlan] = Field(default_factory=list, max_length=31)
+    imagen: str = Field(default="", max_length=500_000)
+    figura: str = "mujer"
+    logo: str = Field(default="", max_length=300_000)
+    paciente: str = Field(default="", max_length=80)
+    pacienteInfo: str = Field(default="", max_length=400)
+    nombre: str = Field(default="", max_length=80)
+    diapositivas: list[DiapositivaPlan] = Field(default_factory=list, max_length=20)
+
+
+_IMAGEN_RE = re.compile(r"^data:image/jpeg;base64,[A-Za-z0-9+/=]+$")
 
 
 def _credenciales_limpias(body: Credenciales):
@@ -606,13 +630,55 @@ def _exigir_usuario(conn, token: Optional[str]):
     return usuario
 
 
+def _imagen_publica(valor: str, tope: int) -> str:
+    if isinstance(valor, str) and len(valor) <= tope and _IMAGEN_RE.fullmatch(valor):
+        return valor
+    return ""
+
+
+def _texto_libre(valor: str, tope: int) -> str:
+    if not isinstance(valor, str):
+        return ""
+    return valor.replace("\r\n", "\n").replace("\r", "\n").strip()[:tope]
+
+
 def _documento_publico(body: PlanDocumento):
-    dias = [dia.model_dump() for dia in body.dias]
+    dias = []
+    for dia in body.dias:
+        ejercicios = []
+        for ejercicio in dia.ejercicios:
+            dato = ejercicio.model_dump()
+            dato["imagen"] = _imagen_publica(ejercicio.imagen, 180_000)
+            dato["series"] = _texto_libre(ejercicio.series, 20)
+            dato["repeticiones"] = _texto_libre(ejercicio.repeticiones, 20)
+            dato["peso"] = _texto_libre(ejercicio.peso, 30)
+            dato["descanso"] = _texto_libre(ejercicio.descanso, 20)
+            ejercicios.append(dato)
+        dias.append({"nombre": dia.nombre, "ejercicios": ejercicios})
     activo = body.diaActivo if dias and body.diaActivo < len(dias) else 0
     return {
         "abierta": bool(body.abierta and dias),
         "diaActivo": activo,
         "dias": dias,
+        "imagen": _imagen_publica(body.imagen, 500_000),
+        "figura": "hombre" if body.figura == "hombre" else "mujer",
+        "logo": _imagen_publica(body.logo, 300_000),
+        "paciente": _texto_libre(body.paciente, 80),
+        "pacienteInfo": _texto_libre(body.pacienteInfo, 400),
+        "nombre": _texto_libre(body.nombre, 80),
+        "diapositivas": [_diapositiva_publica(item) for item in body.diapositivas],
+    }
+
+
+def _diapositiva_publica(item: DiapositivaPlan):
+    tipo = item.tipo if item.tipo in ("libre", "dia", "ejercicio") else "libre"
+    return {
+        "tipo": tipo,
+        "titulo": _texto_libre(item.titulo, 80),
+        "texto": _texto_libre(item.texto, 500),
+        "imagen": _imagen_publica(item.imagen, 180_000),
+        "dia": item.dia,
+        "ejercicioId": item.ejercicioId,
     }
 
 

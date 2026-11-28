@@ -33,9 +33,21 @@ function guardarIdioma(valor) {
 let idiomaActual = leerIdiomaGuardado();
 
 const CLAVE_PLAN = "biocinetica-plan";
+const TOPE_DIAPOSITIVAS = 20;
 
 function planVacio() {
-    return { abierta: false, diaActivo: 0, dias: [] };
+    return {
+        abierta: false,
+        diaActivo: 0,
+        dias: [],
+        imagen: "",
+        figura: "mujer",
+        logo: "",
+        paciente: "",
+        pacienteInfo: "",
+        nombre: "",
+        diapositivas: [],
+    };
 }
 
 function ejercicioGuardado(item) {
@@ -47,6 +59,29 @@ function ejercicioGuardado(item) {
         tituloEs: String(item.tituloEs || ""),
         tituloEn: String(item.tituloEn || ""),
         muscleId: String(item.muscleId || ""),
+        imagen: imagenGuardada(item && item.imagen, 180_000),
+        series: textoCorto(item && item.series, 20),
+        repeticiones: textoCorto(item && item.repeticiones, 20),
+        peso: textoCorto(item && item.peso, 30),
+        descanso: textoCorto(item && item.descanso, 20),
+    };
+}
+
+function diapositivaGuardada(item) {
+    if (!item || typeof item !== "object") return null;
+    const tipo = item.tipo === "dia" || item.tipo === "ejercicio" ? item.tipo : "libre";
+    const dia = Number(item.dia);
+    const ejercicioId = Number(item.ejercicioId);
+    const texto = (valor, tope) => (
+        typeof valor === "string" ? valor.replace(/\r\n/g, "\n").replace(/\r/g, "\n").slice(0, tope) : ""
+    );
+    return {
+        tipo,
+        titulo: texto(item.titulo, 80),
+        texto: texto(item.texto, 500),
+        imagen: imagenGuardada(item.imagen, 180_000),
+        dia: Number.isInteger(dia) && dia >= 0 && dia <= 30 ? dia : 0,
+        ejercicioId: Number.isInteger(ejercicioId) ? ejercicioId : 0,
     };
 }
 
@@ -76,7 +111,34 @@ function normalizarPlan(dato) {
         abierta: Boolean(dato.abierta) && dias.length > 0,
         diaActivo,
         dias,
+        imagen: imagenGuardada(dato.imagen),
+        figura: dato.figura === "hombre" ? "hombre" : "mujer",
+        logo: imagenGuardada(dato.logo, 300_000),
+        paciente: textoPlano(dato.paciente, 80),
+        pacienteInfo: textoPlano(dato.pacienteInfo, 400),
+        nombre: textoCorto(dato.nombre, 80),
+        diapositivas: Array.isArray(dato.diapositivas)
+            ? dato.diapositivas.map(diapositivaGuardada).filter(Boolean).slice(0, TOPE_DIAPOSITIVAS)
+            : [],
     };
+}
+
+function textoPlano(valor, tope) {
+    if (typeof valor !== "string") return "";
+    return valor.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim().slice(0, tope);
+}
+
+function textoCorto(valor, tope) {
+    if (typeof valor !== "string") return "";
+    return valor.replace(/\s+/g, " ").trim().slice(0, tope);
+}
+
+function imagenGuardada(valor, tope = 500_000) {
+    return typeof valor === "string"
+        && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(valor)
+        && valor.length <= tope
+        ? valor
+        : "";
 }
 
 function clavePlanActual() {
@@ -295,16 +357,62 @@ function agregarAlPlan(ej) {
         tituloEs: ej.TITLE_ES || "",
         tituloEn: ej.TITLE_EN || "",
         muscleId: ej.MUSCLE_ID || "",
+        imagen: "",
+        series: "",
+        repeticiones: "",
+        peso: "",
+        descanso: "",
     });
     guardarPlan();
     pintarPlan();
     renderizarEjercicios(listaEjerciciosActuales);
 }
 
+function nuevoIdPropio() {
+    let menor = 0;
+    plan.dias.forEach((dia) => {
+        dia.ejercicios.forEach((item) => {
+            if (item.id < menor) menor = item.id;
+        });
+    });
+    return menor - 1;
+}
+
+function agregarEjercicioPropio(titulo, muscleId) {
+    if (!sesionActual) {
+        pedirCuenta();
+        return;
+    }
+    const nombre = textoPlano(titulo, 80);
+    if (!nombre) return;
+    asegurarDia();
+    const dia = diaActivo();
+    if (!dia || dia.ejercicios.length >= 80) return;
+    dia.ejercicios.push({
+        id: nuevoIdPropio(),
+        nota: "",
+        tituloEs: nombre,
+        tituloEn: nombre,
+        muscleId: muscleId || "",
+        imagen: "",
+        series: "",
+        repeticiones: "",
+        peso: "",
+        descanso: "",
+    });
+    guardarPlan();
+    pintarPlan();
+}
+
 function quitarDelPlan(indice) {
     const dia = diaActivo();
-    if (!dia) return;
+    if (!dia || !dia.ejercicios[indice]) return;
+    const id = dia.ejercicios[indice].id;
     dia.ejercicios.splice(indice, 1);
+    asegurarDiapositivas();
+    plan.diapositivas = plan.diapositivas.filter((slide) => !(
+        slide.tipo === "ejercicio" && slide.dia === plan.diaActivo && slide.ejercicioId === id
+    ));
     guardarPlan();
     pintarPlan();
     renderizarEjercicios(listaEjerciciosActuales);
@@ -465,6 +573,13 @@ function agregarDia() {
 }
 
 function quitarDia(indice) {
+    asegurarDiapositivas();
+    plan.diapositivas = plan.diapositivas.flatMap((slide) => {
+        if (slide.tipo !== "dia" && slide.tipo !== "ejercicio") return [slide];
+        if (slide.dia === indice) return [];
+        if (slide.dia > indice) return [{ ...slide, dia: slide.dia - 1 }];
+        return [slide];
+    });
     plan.dias.splice(indice, 1);
     if (plan.diaActivo >= plan.dias.length) plan.diaActivo = Math.max(0, plan.dias.length - 1);
     if (plan.dias.length === 0) plan.abierta = false;
@@ -515,6 +630,252 @@ function refrescarNombreDia() {
     document.querySelectorAll(`.hud-menu__dia[data-dia-indice="${plan.diaActivo}"]`).forEach((boton) => {
         boton.textContent = nombreVisible(dia, plan.diaActivo);
     });
+    pintarHoja();
+}
+
+let hojaAmpliada = false;
+let hojaToken = 0;
+
+function nombreEntrenamiento() {
+    return textoCorto(plan.nombre, 80) || traduccionesUI[idiomaActual].planTitulo;
+}
+
+function cargaVisible(item) {
+    const t = traduccionesUI[idiomaActual];
+    return [
+        [t.planSeries, textoCorto(item.series, 20)],
+        [t.planRepeticiones, textoCorto(item.repeticiones, 20)],
+        [t.planPeso, textoCorto(item.peso, 30)],
+        [t.planDescanso, textoCorto(item.descanso, 20)],
+    ].filter((par) => par[1]).map((par) => `${par[0]} ${par[1]}`).join(" · ");
+}
+
+function filaHoja(item, diaIndice, ejercicioIndice) {
+    const t = traduccionesUI[idiomaActual];
+    const fila = document.createElement("li");
+    fila.className = "plan-hoja-ejercicio";
+    fila.dataset.dia = String(diaIndice);
+    fila.dataset.ej = String(ejercicioIndice);
+    const titulo = document.createElement("strong");
+    titulo.textContent = tituloGuardado(item);
+    fila.append(titulo);
+    const carga = cargaVisible(item);
+    if (carga) {
+        const meta = document.createElement("p");
+        meta.className = "plan-hoja-meta";
+        meta.textContent = carga;
+        fila.append(meta);
+    }
+    const nota = String(item.nota || "").trim();
+    if (nota) {
+        const texto = document.createElement("p");
+        texto.className = "plan-hoja-nota";
+        texto.textContent = nota;
+        fila.append(texto);
+    }
+    const fotos = document.createElement("div");
+    fotos.className = "plan-hoja-fotos";
+    const atlas = document.createElement("div");
+    atlas.className = "plan-hoja-atlas";
+    atlas.dataset.dia = String(diaIndice);
+    atlas.dataset.ej = String(ejercicioIndice);
+    fotos.append(atlas);
+    if (item.imagen) {
+        const img = document.createElement("img");
+        img.src = item.imagen;
+        img.alt = t.planTuImagen;
+        fotos.append(img);
+    }
+    fila.append(fotos);
+    return fila;
+}
+
+function refrescarTextoHoja(diaIndice, ejercicioIndice) {
+    const dia = plan.dias[diaIndice];
+    const item = dia && dia.ejercicios[ejercicioIndice];
+    const fila = document.querySelector(
+        `#plan-hoja .plan-hoja-ejercicio[data-dia="${diaIndice}"][data-ej="${ejercicioIndice}"]`,
+    );
+    if (!item || !fila) {
+        pintarHoja();
+        return;
+    }
+    const titulo = fila.querySelector("strong");
+    let meta = fila.querySelector(".plan-hoja-meta");
+    const carga = cargaVisible(item);
+    if (carga) {
+        if (!meta) {
+            meta = document.createElement("p");
+            meta.className = "plan-hoja-meta";
+            titulo.after(meta);
+        }
+        meta.textContent = carga;
+    } else if (meta) {
+        meta.remove();
+    }
+    const ancla = fila.querySelector(".plan-hoja-meta") || titulo;
+    let notaNodo = fila.querySelector(".plan-hoja-nota");
+    const nota = String(item.nota || "").trim();
+    if (nota) {
+        if (!notaNodo) {
+            notaNodo = document.createElement("p");
+            notaNodo.className = "plan-hoja-nota";
+            ancla.after(notaNodo);
+        }
+        notaNodo.textContent = nota;
+    } else if (notaNodo) {
+        notaNodo.remove();
+    }
+}
+
+function campoCarga(item, diaIndice, ejercicioIndice, clave, tope, etiqueta) {
+    const input = document.createElement("input");
+    input.className = "plan-input plan-carga";
+    input.type = "text";
+    input.maxLength = tope;
+    input.value = item[clave] || "";
+    input.placeholder = etiqueta;
+    input.setAttribute("aria-label", `${etiqueta}: ${tituloGuardado(item)}`);
+    input.addEventListener("input", () => {
+        item[clave] = input.value.slice(0, tope);
+        guardarPlan();
+        refrescarTextoHoja(diaIndice, ejercicioIndice);
+    });
+    return input;
+}
+
+function paginaHoja(dia, indice, total) {
+    const t = traduccionesUI[idiomaActual];
+    const pagina = document.createElement("article");
+    pagina.className = "plan-hoja-pagina";
+    pagina.classList.toggle("is-activa", indice === plan.diaActivo);
+    const cabeza = document.createElement("header");
+    cabeza.className = "plan-hoja-pagina__cabeza";
+    if (plan.logo) {
+        const logo = document.createElement("img");
+        logo.className = "plan-hoja-logo";
+        logo.src = plan.logo;
+        logo.alt = t.planLogo;
+        cabeza.append(logo);
+    }
+    const textos = document.createElement("div");
+    const nombre = document.createElement("h3");
+    nombre.className = "plan-hoja-nombre";
+    nombre.textContent = nombreEntrenamiento();
+    textos.append(nombre);
+    const paciente = textoPlano(plan.paciente, 80);
+    if (paciente) {
+        const linea = document.createElement("p");
+        linea.className = "plan-hoja-paciente";
+        linea.textContent = paciente;
+        textos.append(linea);
+    }
+    cabeza.append(textos);
+    pagina.append(cabeza);
+    if (indice === 0) {
+        const info = textoPlano(plan.pacienteInfo, 400);
+        if (info) {
+            const bloque = document.createElement("p");
+            bloque.className = "plan-hoja-info";
+            bloque.textContent = info;
+            pagina.append(bloque);
+        }
+        if (plan.imagen) {
+            const foto = document.createElement("img");
+            foto.className = "plan-hoja-propia";
+            foto.src = plan.imagen;
+            foto.alt = t.planTuImagen;
+            pagina.append(foto);
+        }
+    }
+    const diaTitulo = document.createElement("h4");
+    diaTitulo.className = "plan-hoja-dia";
+    diaTitulo.dataset.dia = String(indice);
+    diaTitulo.textContent = nombreVisible(dia, indice);
+    pagina.append(diaTitulo);
+    const lista = document.createElement("ol");
+    lista.className = "plan-hoja-lista";
+    dia.ejercicios.forEach((item, ejercicioIndice) => {
+        lista.append(filaHoja(item, indice, ejercicioIndice));
+    });
+    pagina.append(lista);
+    const pie = document.createElement("footer");
+    pie.className = "plan-hoja-pie";
+    const marca = document.createElement("span");
+    marca.className = "plan-hoja-marca";
+    const icono = document.createElement("img");
+    icono.src = "/logo.png";
+    icono.alt = "";
+    const marcaTexto = document.createElement("span");
+    marcaTexto.textContent = "Cyber-HUD";
+    marca.append(icono, marcaTexto);
+    const pieNombre = document.createElement("span");
+    pieNombre.textContent = nombreEntrenamiento();
+    const numero = document.createElement("span");
+    numero.textContent = `${indice + 1} / ${total}`;
+    pie.append(marca, pieNombre, numero);
+    pagina.append(pie);
+    return pagina;
+}
+
+function pintarHoja() {
+    const caja = document.getElementById("plan-hoja");
+    const marco = document.getElementById("plan-hoja-marco");
+    const zoom = document.getElementById("plan-hoja-zoom");
+    if (!caja) return;
+    const t = traduccionesUI[idiomaActual];
+    if (marco) marco.classList.toggle("is-ampliada", hojaAmpliada);
+    if (zoom) {
+        zoom.textContent = hojaAmpliada ? t.planReducir : t.planAmpliar;
+        zoom.setAttribute("aria-pressed", String(hojaAmpliada));
+    }
+    caja.replaceChildren();
+    if (!plan.dias.length) return;
+    plan.dias.forEach((dia, indice) => {
+        caja.append(paginaHoja(dia, indice, plan.dias.length));
+    });
+    pintarFigurasHoja();
+}
+
+function alternarHoja() {
+    hojaAmpliada = !hojaAmpliada;
+    pintarHoja();
+}
+
+function irAHoja() {
+    const pagina = document.querySelector("#plan-hoja .plan-hoja-pagina.is-activa") || document.getElementById("plan-hoja-col");
+    if (pagina) pagina.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function irAEditor() {
+    const editor = document.getElementById("plan-dia-editor");
+    if (editor) editor.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function pintarFigurasHoja() {
+    const token = hojaToken + 1;
+    hojaToken = token;
+    const materiales = await materialesFigura();
+    if (token !== hojaToken || !materiales) return;
+    const sexo = plan.figura === "hombre" ? "hombre" : "mujer";
+    const cajas = document.querySelectorAll("#plan-hoja .plan-hoja-atlas");
+    for (const caja of cajas) {
+        if (token !== hojaToken) return;
+        const dia = plan.dias[Number(caja.dataset.dia)];
+        const item = dia && dia.ejercicios[Number(caja.dataset.ej)];
+        caja.replaceChildren();
+        if (!item) continue;
+        const marcas = marcasDelDia({ ejercicios: [item] }, materiales.zonaMuscular);
+        if (!marcas.length) continue;
+        for (const lado of ["frente", "espalda"]) {
+            if (token !== hojaToken) return;
+            const canvas = await dibujarFigura(sexo, lado, marcas, materiales.atlas, 240);
+            if (token !== hojaToken) return;
+            canvas.setAttribute("role", "img");
+            canvas.setAttribute("aria-label", lado === "frente" ? traduccionesUI[idiomaActual].planFrente : traduccionesUI[idiomaActual].planEspalda);
+            caja.append(canvas);
+        }
+    }
 }
 
 function pintarPlan() {
@@ -527,6 +888,10 @@ function pintarPlan() {
 
     const dia = diaActivo();
     if (!plan.abierta || !dia) {
+        pintarLogo();
+        pintarPaciente();
+        pintarPresentacion();
+        pintarHoja();
         cerrarPlan();
         marcarMusculosDelPlan();
         return;
@@ -560,6 +925,47 @@ function pintarPlan() {
     sumar.textContent = t.planAgregarEjercicio;
     sumar.addEventListener("click", abrirElegir);
 
+    const propio = document.createElement("button");
+    propio.type = "button";
+    propio.className = "plan-accion plan-propio";
+    propio.textContent = t.planEjercicioPropio;
+    const formulario = document.createElement("form");
+    formulario.className = "plan-propio-form";
+    formulario.hidden = true;
+    const campo = document.createElement("input");
+    campo.className = "plan-input";
+    campo.type = "text";
+    campo.maxLength = 80;
+    campo.required = true;
+    campo.placeholder = t.planNombreEjercicio;
+    campo.setAttribute("aria-label", t.planNombreEjercicio);
+    const musculo = document.createElement("select");
+    musculo.className = "plan-input";
+    musculo.setAttribute("aria-label", t.planMusculos);
+    const vacio = document.createElement("option");
+    vacio.value = "";
+    vacio.textContent = t.planSinMusculo;
+    musculo.append(vacio);
+    (typeof ZONAS === "undefined" ? [] : ZONAS).filter((zona) => zona.id).forEach((zona) => {
+        const opcion = document.createElement("option");
+        opcion.value = zona.id;
+        opcion.textContent = idiomaActual === "ES" ? zona.es : zona.en;
+        musculo.append(opcion);
+    });
+    const confirmar = document.createElement("button");
+    confirmar.type = "submit";
+    confirmar.className = "plan-accion";
+    confirmar.textContent = t.planAgregarEjercicio;
+    propio.addEventListener("click", () => {
+        formulario.hidden = !formulario.hidden;
+        if (!formulario.hidden) campo.focus();
+    });
+    formulario.addEventListener("submit", (evento) => {
+        evento.preventDefault();
+        agregarEjercicioPropio(campo.value, musculo.value);
+    });
+    formulario.append(campo, musculo, confirmar);
+
     const musculos = document.createElement("p");
     musculos.className = "plan-musculos";
     const nombres = nombresMusculosDelPlan();
@@ -576,16 +982,26 @@ function pintarPlan() {
         titulo.className = "plan-fila__titulo";
         titulo.textContent = tituloGuardado(item);
 
+        const carga = document.createElement("div");
+        carga.className = "plan-carga-grid";
+        carga.append(
+            campoCarga(item, plan.diaActivo, indice, "series", 20, t.planSeries),
+            campoCarga(item, plan.diaActivo, indice, "repeticiones", 20, t.planRepeticiones),
+            campoCarga(item, plan.diaActivo, indice, "peso", 30, t.planPeso),
+            campoCarga(item, plan.diaActivo, indice, "descanso", 20, t.planDescanso),
+        );
+
         const nota = document.createElement("input");
         nota.className = "plan-nota";
         nota.type = "text";
         nota.maxLength = 200;
         nota.value = item.nota;
-        nota.setAttribute("aria-label", `${t.planNota}: ${tituloGuardado(item)}`);
-        nota.placeholder = t.planNota;
+        nota.setAttribute("aria-label", `${t.planObservaciones}: ${tituloGuardado(item)}`);
+        nota.placeholder = t.planObservaciones;
         nota.addEventListener("input", () => {
             dia.ejercicios[indice].nota = nota.value.slice(0, 200);
             guardarPlan();
+            refrescarTextoHoja(plan.diaActivo, indice);
         });
 
         const acciones = document.createElement("div");
@@ -596,11 +1012,18 @@ function pintarPlan() {
             botonPlan(t.planQuitar, false, () => quitarDelPlan(indice)),
         );
 
-        fila.append(titulo, nota, acciones);
+        fila.append(titulo, fotosDelEjercicio(item, indice), carga, nota, acciones);
         lista.append(fila);
     });
 
-    editor.append(etiqueta, nombre, sumar, quitar, musculos, lista);
+    editor.append(etiqueta, nombre, sumar, propio, formulario, quitar, musculos, lista);
+    pintarLogo();
+    pintarPaciente();
+    pintarImagenPropia();
+    pintarPresentacion();
+    pintarHoja();
+    marcarSexoPlan();
+    pintarFigurasDia();
     marcarMusculosDelPlan();
     sincronizarVistaPlan();
 }
@@ -769,12 +1192,1514 @@ function inicializarCuenta() {
     traerSesion();
 }
 
+const PDF_ANCHO = 842;
+const PDF_ALTO = 595;
+const PDF_MARGEN_X = 48;
+const PDF_MARGEN_INF = 58;
+const PDF_TOPE = 780;
+const PDF_ESTILO = {
+    titulo: { font: "F2", size: 18, leading: 22, gapBefore: 0, color: "0 0 0" },
+    dia: { font: "F2", size: 13, leading: 18, gapBefore: 16, color: "0 0 0" },
+    ejercicio: { font: "F1", size: 11, leading: 15, gapBefore: 8, color: "0.1 0.1 0.1" },
+    nota: { font: "F1", size: 10, leading: 13, gapBefore: 2, color: "0.25 0.25 0.25", indent: 16 },
+    etiqueta: { font: "F1", size: 9, leading: 12, gapBefore: 10, color: "0.35 0.35 0.35" },
+    paciente: { font: "F2", size: 13, leading: 16, gapBefore: 2, color: "0 0 0" },
+    info: { font: "F1", size: 10, leading: 13, gapBefore: 1, color: "0.2 0.2 0.2" },
+    diapoTitulo: { font: "F2", size: 22, leading: 28, gapBefore: 12, color: "0 0 0", centro: true },
+    diapoTexto: { font: "F1", size: 13, leading: 18, gapBefore: 8, color: "0.12 0.12 0.12" },
+};
+const WIN_ANSI_EXTRA = {
+    "€": 0x80, "‚": 0x82, "ƒ": 0x83, "„": 0x84, "…": 0x85,
+    "†": 0x86, "‡": 0x87, "ˆ": 0x88, "‰": 0x89, "Š": 0x8a,
+    "‹": 0x8b, "Œ": 0x8c, "Ž": 0x8e, "‘": 0x91, "’": 0x92,
+    "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97,
+    "˜": 0x98, "™": 0x99, "š": 0x9a, "›": 0x9b, "œ": 0x9c,
+    "ž": 0x9e, "Ÿ": 0x9f,
+};
+
+const fotosFigura = new Map();
+let atlasListo = null;
+let zonasListas = null;
+let figurasToken = 0;
+let pdfEnCurso = false;
+
+function materialesFigura() {
+    if (!atlasListo) atlasListo = import("/visor-atlas.js?v=regiones3");
+    if (!zonasListas) zonasListas = import("/visor-musculos.js");
+    return Promise.all([atlasListo, zonasListas]).then(([atlas, zonas]) => ({
+        atlas: atlas.atlasRegiones,
+        zonaMuscular: zonas.zonaMuscular,
+    })).catch(() => null);
+}
+
+function cargarImagen(url) {
+    return new Promise((resolve, reject) => {
+        const imagen = new Image();
+        imagen.onload = () => resolve(imagen);
+        imagen.onerror = () => reject(new Error("imagen"));
+        imagen.src = url;
+    });
+}
+
+function fotoFigura(sexo, lado) {
+    const quien = sexo === "hombre" ? "hombre" : "mujer";
+    const vista = lado === "espalda" ? "espalda" : "frente";
+    const clave = `${quien}-${vista}`;
+    if (!fotosFigura.has(clave)) fotosFigura.set(clave, cargarImagen(`/musculos/${clave}.jpg`));
+    return fotosFigura.get(clave);
+}
+
+function recorteFigura(sexo) {
+    const ancho = sexo === "hombre" ? 768 : 819;
+    const alto = 1024;
+    return {
+        x: ancho * 0.22,
+        y: alto * 0.005,
+        ancho: ancho * 0.56,
+        alto: alto * 0.99,
+        fotoAncho: ancho,
+        fotoAlto: alto,
+    };
+}
+
+function marcasDelDia(dia, zonaMuscular) {
+    const papeles = new Map();
+    dia.ejercicios.forEach((item) => {
+        const texto = `${item.tituloEs || ""} ${item.tituloEn || ""}`.toLowerCase();
+        const sentadilla = texto.includes("sentadilla") || texto.includes("squat");
+        const zona = zonaMuscular({ MUSCLE_ID: item.muscleId }, sentadilla);
+        if (!zona) return;
+        zona.musculos.forEach((musculo) => {
+            if (papeles.get(musculo.id) !== "principal") papeles.set(musculo.id, musculo.papel);
+        });
+    });
+    return [...papeles.entries()].map(([id, papel]) => ({ id, papel }));
+}
+
+async function dibujarFigura(sexo, lado, marcas, atlas, altoPx) {
+    const recorte = recorteFigura(sexo);
+    const anchoPx = Math.max(1, Math.round(altoPx * recorte.ancho / recorte.alto));
+    const canvas = document.createElement("canvas");
+    canvas.width = anchoPx;
+    canvas.height = altoPx;
+    const ctx = canvas.getContext("2d");
+    const foto = await fotoFigura(sexo, lado);
+    ctx.drawImage(foto, recorte.x, recorte.y, recorte.ancho, recorte.alto, 0, 0, anchoPx, altoPx);
+    const escala = anchoPx / recorte.ancho;
+    const mapa = ((atlas[sexo] || atlas.mujer || {})[lado]) || {};
+    marcas.forEach((marca) => {
+        const d = mapa[marca.id];
+        if (!d) return;
+        ctx.save();
+        ctx.scale(escala, escala);
+        ctx.translate(-recorte.x, -recorte.y);
+        ctx.fillStyle = marca.papel === "secundario" ? "rgba(142, 230, 180, 0.5)" : "rgba(40, 240, 231, 0.55)";
+        const trazo = new Path2D(d);
+        ctx.fill(trazo);
+        ctx.strokeStyle = "rgba(36, 50, 63, 0.4)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke(trazo);
+        ctx.restore();
+    });
+    return canvas;
+}
+
+function bytesDeDataUrl(dataUrl) {
+    const b64 = String(dataUrl).split(",")[1] || "";
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+}
+
+const jpegFiguraCache = new Map();
+
+async function jpegFigura(sexo, lado, marcas, atlas, altoPx = 420) {
+    const clave = `${sexo}|${lado}|${altoPx}|${marcas.map((marca) => `${marca.id}:${marca.papel}`).join(",")}`;
+    if (!jpegFiguraCache.has(clave)) {
+        jpegFiguraCache.set(clave, dibujarFigura(sexo, lado, marcas, atlas, altoPx).then((canvas) => ({
+            jpeg: bytesDeDataUrl(canvas.toDataURL("image/jpeg", 0.82)),
+            pxAncho: canvas.width,
+            pxAlto: canvas.height,
+        })));
+    }
+    return jpegFiguraCache.get(clave);
+}
+
+async function comprimirImagen(archivo, opciones = {}) {
+    const maxLado = opciones.maxLado || 900;
+    const tope = opciones.tope || 450_000;
+    const url = URL.createObjectURL(archivo);
+    try {
+        const imagen = await cargarImagen(url);
+        const lado = Math.max(imagen.width, imagen.height) || 1;
+        const escala = Math.min(1, maxLado / lado);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(imagen.width * escala));
+        canvas.height = Math.max(1, Math.round(imagen.height * escala));
+        const ctx = canvas.getContext("2d");
+        if (opciones.fondo) {
+            ctx.fillStyle = opciones.fondo;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        ctx.drawImage(imagen, 0, 0, canvas.width, canvas.height);
+        let calidad = 0.82;
+        let data = canvas.toDataURL("image/jpeg", calidad);
+        while (data.length > tope && calidad > 0.45) {
+            calidad -= 0.1;
+            data = canvas.toDataURL("image/jpeg", calidad);
+        }
+        return imagenGuardada(data, tope);
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+function pintarLogo() {
+    const previa = document.getElementById("plan-logo-previa");
+    const quitar = document.getElementById("plan-logo-quitar");
+    if (!previa || !quitar) return;
+    const t = traduccionesUI[idiomaActual];
+    if (plan.logo) {
+        previa.src = plan.logo;
+        previa.hidden = false;
+        previa.alt = t.planLogo;
+        quitar.hidden = false;
+    } else {
+        previa.removeAttribute("src");
+        previa.hidden = true;
+        previa.alt = "";
+        quitar.hidden = true;
+    }
+}
+
+function pintarPaciente() {
+    const nombre = document.getElementById("plan-paciente");
+    const info = document.getElementById("plan-paciente-info");
+    if (nombre && document.activeElement !== nombre) nombre.value = plan.paciente || "";
+    if (info && document.activeElement !== info) info.value = plan.pacienteInfo || "";
+}
+
+async function elegirLogo(evento) {
+    const archivo = evento.target.files && evento.target.files[0];
+    evento.target.value = "";
+    const error = document.getElementById("plan-logo-error");
+    const t = traduccionesUI[idiomaActual];
+    if (!archivo) return;
+    try {
+        const data = await comprimirImagen(archivo, { maxLado: 640, tope: 250_000, fondo: "#ffffff" });
+        if (!data) {
+            if (error) {
+                error.hidden = false;
+                error.textContent = t.planImagenGrande;
+            }
+            return;
+        }
+        if (error) error.hidden = true;
+        plan.logo = data;
+        guardarPlan();
+        pintarLogo();
+        pintarHoja();
+    } catch {
+        if (error) {
+            error.hidden = false;
+            error.textContent = t.planImagenMala;
+        }
+    }
+}
+
+function quitarLogo() {
+    plan.logo = "";
+    const error = document.getElementById("plan-logo-error");
+    if (error) error.hidden = true;
+    guardarPlan();
+    pintarLogo();
+    pintarHoja();
+}
+
+function pintarImagenPropia() {
+    const previa = document.getElementById("plan-imagen-previa");
+    const quitar = document.getElementById("plan-imagen-quitar");
+    const error = document.getElementById("plan-imagen-error");
+    if (!previa || !quitar) return;
+    const t = traduccionesUI[idiomaActual];
+    if (plan.imagen) {
+        previa.src = plan.imagen;
+        previa.hidden = false;
+        previa.alt = t.planTuImagen;
+        quitar.hidden = false;
+    } else {
+        previa.removeAttribute("src");
+        previa.hidden = true;
+        previa.alt = "";
+        quitar.hidden = true;
+    }
+    if (error && !error.hidden && plan.imagen) error.hidden = true;
+}
+
+function marcarSexoPlan() {
+    const sexo = plan.figura === "hombre" ? "hombre" : "mujer";
+    document.querySelectorAll("[data-figura]").forEach((boton) => {
+        boton.setAttribute("aria-pressed", String(boton.dataset.figura === sexo));
+    });
+}
+
+function fotosDelEjercicio(item, indice) {
+    const t = traduccionesUI[idiomaActual];
+    const fotos = document.createElement("div");
+    fotos.className = "plan-fila__fotos";
+    const atlas = document.createElement("div");
+    atlas.className = "plan-fila__atlas";
+    const propia = document.createElement("div");
+    propia.className = "plan-fila__propia";
+    if (item.imagen) {
+        const previa = document.createElement("img");
+        previa.src = item.imagen;
+        previa.alt = t.planTuImagen;
+        propia.append(previa);
+    }
+    const etiqueta = document.createElement("label");
+    etiqueta.className = "plan-subir";
+    const archivo = document.createElement("input");
+    archivo.type = "file";
+    archivo.accept = "image/jpeg,image/png,image/webp,image/gif";
+    archivo.setAttribute("aria-label", `${t.planSubirImagen}: ${tituloGuardado(item)}`);
+    const texto = document.createElement("span");
+    texto.textContent = t.planSubirImagen;
+    etiqueta.append(archivo, texto);
+    archivo.addEventListener("change", (evento) => elegirImagenEjercicio(evento, indice));
+    propia.append(etiqueta);
+    if (item.imagen) propia.append(botonPlan(t.planQuitarImagen, false, () => quitarImagenEjercicio(indice)));
+    fotos.append(atlas, propia);
+    return fotos;
+}
+
+async function elegirImagenEjercicio(evento, indice) {
+    const archivo = evento.target.files && evento.target.files[0];
+    evento.target.value = "";
+    const dia = diaActivo();
+    const error = document.getElementById("plan-imagen-error");
+    const t = traduccionesUI[idiomaActual];
+    if (!archivo || !dia || !dia.ejercicios[indice]) return;
+    try {
+        const data = await comprimirImagen(archivo, { maxLado: 640, tope: 140_000 });
+        if (!data) {
+            if (error) {
+                error.hidden = false;
+                error.textContent = t.planImagenGrande;
+            }
+            return;
+        }
+        if (error) error.hidden = true;
+        dia.ejercicios[indice].imagen = data;
+        guardarPlan();
+        pintarPlan();
+    } catch {
+        if (error) {
+            error.hidden = false;
+            error.textContent = t.planImagenMala;
+        }
+    }
+}
+
+function quitarImagenEjercicio(indice) {
+    const dia = diaActivo();
+    if (!dia || !dia.ejercicios[indice]) return;
+    dia.ejercicios[indice].imagen = "";
+    guardarPlan();
+    pintarPlan();
+}
+
+async function pintarFigurasDia() {
+    const token = figurasToken + 1;
+    figurasToken = token;
+    const dia = diaActivo();
+    const materiales = await materialesFigura();
+    if (token !== figurasToken || !dia || !materiales) return;
+    const cajas = document.querySelectorAll("#plan-dia-editor .plan-fila__atlas");
+    const t = traduccionesUI[idiomaActual];
+    const sexo = plan.figura === "hombre" ? "hombre" : "mujer";
+    for (let indice = 0; indice < dia.ejercicios.length; indice += 1) {
+        const caja = cajas[indice];
+        if (!caja) continue;
+        caja.replaceChildren();
+        const marcas = marcasDelDia({ ejercicios: [dia.ejercicios[indice]] }, materiales.zonaMuscular);
+        if (!marcas.length) continue;
+        for (const lado of ["frente", "espalda"]) {
+            if (token !== figurasToken) return;
+            const canvas = await dibujarFigura(sexo, lado, marcas, materiales.atlas, 280);
+            if (token !== figurasToken) return;
+            const figura = document.createElement("figure");
+            const pie = lado === "frente" ? t.planFrente : t.planEspalda;
+            canvas.setAttribute("role", "img");
+            canvas.setAttribute("aria-label", pie);
+            const caption = document.createElement("figcaption");
+            caption.textContent = pie;
+            figura.append(canvas, caption);
+            caja.append(figura);
+        }
+    }
+}
+
+async function elegirImagenPropia(evento) {
+    const archivo = evento.target.files && evento.target.files[0];
+    evento.target.value = "";
+    const error = document.getElementById("plan-imagen-error");
+    const t = traduccionesUI[idiomaActual];
+    if (!archivo) return;
+    try {
+        const data = await comprimirImagen(archivo);
+        if (!data) {
+            if (error) {
+                error.hidden = false;
+                error.textContent = t.planImagenGrande;
+            }
+            return;
+        }
+        if (error) error.hidden = true;
+        plan.imagen = data;
+        guardarPlan();
+        pintarImagenPropia();
+        pintarHoja();
+    } catch {
+        if (error) {
+            error.hidden = false;
+            error.textContent = t.planImagenMala;
+        }
+    }
+}
+
+function quitarImagenPropia() {
+    plan.imagen = "";
+    const error = document.getElementById("plan-imagen-error");
+    if (error) error.hidden = true;
+    guardarPlan();
+    pintarImagenPropia();
+    pintarHoja();
+}
+
+function elegirFigura(sexo) {
+    plan.figura = sexo === "hombre" ? "hombre" : "mujer";
+    guardarPlan();
+    marcarSexoPlan();
+    pintarFigurasDia();
+    pintarHoja();
+}
+
+function partirTextoPdf(texto, negrita, tamano, ancho) {
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.font = `${negrita ? 700 : 400} ${tamano}px Helvetica, Arial, sans-serif`;
+    const cabe = (linea) => ctx.measureText(linea).width <= ancho;
+    const palabras = String(texto).split(/\s+/).filter(Boolean);
+    const lineas = [];
+    let actual = "";
+    const empujar = (palabra) => {
+        if (!palabra) return;
+        if (cabe(palabra)) {
+            actual = palabra;
+            return;
+        }
+        let trozo = "";
+        for (const letra of palabra) {
+            if (trozo && !cabe(trozo + letra)) {
+                lineas.push(trozo);
+                trozo = letra;
+            } else {
+                trozo += letra;
+            }
+        }
+        actual = trozo;
+    };
+    palabras.forEach((palabra) => {
+        const candidato = actual ? `${actual} ${palabra}` : palabra;
+        if (cabe(candidato)) actual = candidato;
+        else {
+            if (actual) lineas.push(actual);
+            empujar(palabra);
+        }
+    });
+    if (actual) lineas.push(actual);
+    return lineas.length ? lineas : [""];
+}
+
+function medirTextoPdf(texto, negrita, tamano) {
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.font = `${negrita ? 700 : 400} ${tamano}px Helvetica, Arial, sans-serif`;
+    return ctx.measureText(texto).width;
+}
+
+function encajar(ancho, alto, maxAncho, maxAlto) {
+    const escala = Math.min(maxAncho / Math.max(ancho, 1), maxAlto / Math.max(alto, 1));
+    return { ancho: ancho * escala, alto: alto * escala };
+}
+
+function asegurarDiapositivas() {
+    if (!Array.isArray(plan.diapositivas)) plan.diapositivas = [];
+}
+
+function diapositivaNueva(tipo, dia, ejercicioId) {
+    return {
+        tipo,
+        titulo: "",
+        texto: "",
+        imagen: "",
+        dia,
+        ejercicioId,
+    };
+}
+
+function agregarDiapositiva() {
+    if (!sesionActual) {
+        pedirCuenta();
+        return;
+    }
+    asegurarDiapositivas();
+    if (plan.diapositivas.length >= TOPE_DIAPOSITIVAS) return;
+    plan.diapositivas.push(diapositivaNueva("libre", 0, 0));
+    guardarPlan();
+    pintarPresentacion();
+    const campos = document.querySelectorAll("#plan-diapositivas .plan-diapo input.plan-input");
+    const ultimo = campos[campos.length - 1];
+    if (ultimo) ultimo.focus();
+}
+
+function incluirDiaEnPresentacion(indice) {
+    if (!sesionActual) {
+        pedirCuenta();
+        return;
+    }
+    asegurarDiapositivas();
+    if (!plan.dias[indice] || plan.diapositivas.length >= TOPE_DIAPOSITIVAS) return;
+    plan.diapositivas.push(diapositivaNueva("dia", indice, 0));
+    guardarPlan();
+    pintarPresentacion();
+}
+
+function incluirEjercicioEnPresentacion(indiceDia, ejercicioId) {
+    if (!sesionActual) {
+        pedirCuenta();
+        return;
+    }
+    asegurarDiapositivas();
+    const dia = plan.dias[indiceDia];
+    if (!dia || !dia.ejercicios.some((item) => item.id === ejercicioId)) return;
+    if (plan.diapositivas.length >= TOPE_DIAPOSITIVAS) return;
+    plan.diapositivas.push(diapositivaNueva("ejercicio", indiceDia, ejercicioId));
+    guardarPlan();
+    pintarPresentacion();
+}
+
+function moverDiapositiva(indice, delta) {
+    asegurarDiapositivas();
+    const destino = indice + delta;
+    if (destino < 0 || destino >= plan.diapositivas.length) return;
+    const [slide] = plan.diapositivas.splice(indice, 1);
+    plan.diapositivas.splice(destino, 0, slide);
+    guardarPlan();
+    pintarPresentacion();
+}
+
+function quitarDiapositiva(indice) {
+    asegurarDiapositivas();
+    plan.diapositivas.splice(indice, 1);
+    const error = document.getElementById("plan-diapo-error");
+    if (error) error.hidden = true;
+    guardarPlan();
+    pintarPresentacion();
+}
+
+function ejercicioDeDiapositiva(slide) {
+    const dia = plan.dias[slide.dia];
+    if (dia) {
+        const item = dia.ejercicios.find((ejercicio) => ejercicio.id === slide.ejercicioId);
+        if (item) return { item };
+    }
+    for (const otro of plan.dias) {
+        const item = otro.ejercicios.find((ejercicio) => ejercicio.id === slide.ejercicioId);
+        if (item) return { item };
+    }
+    return null;
+}
+
+function imagenDiapositiva(slide, indice) {
+    const t = traduccionesUI[idiomaActual];
+    const caja = document.createElement("div");
+    caja.className = "plan-fila__propia";
+    if (slide.imagen) {
+        const previa = document.createElement("img");
+        previa.src = slide.imagen;
+        previa.alt = slide.titulo || t.planTuImagen;
+        caja.append(previa);
+    }
+    const etiqueta = document.createElement("label");
+    etiqueta.className = "plan-subir";
+    const archivo = document.createElement("input");
+    archivo.type = "file";
+    archivo.accept = "image/jpeg,image/png,image/webp,image/gif";
+    archivo.setAttribute("aria-label", t.planSubirImagen);
+    const span = document.createElement("span");
+    span.textContent = t.planSubirImagen;
+    etiqueta.append(archivo, span);
+    archivo.addEventListener("change", (evento) => elegirImagenDiapositiva(evento, indice));
+    caja.append(etiqueta);
+    if (slide.imagen) caja.append(botonPlan(t.planQuitarImagen, false, () => quitarImagenDiapositiva(indice)));
+    return caja;
+}
+
+function tarjetaDiapositiva(slide, indice) {
+    const t = traduccionesUI[idiomaActual];
+    const tarjeta = document.createElement("article");
+    tarjeta.className = "plan-fila plan-diapo";
+    if (slide.tipo === "dia") {
+        const tipo = document.createElement("p");
+        tipo.className = "plan-diapo__tipo";
+        const dia = plan.dias[slide.dia];
+        tipo.textContent = dia ? `${t.planDiapoDia}: ${nombreVisible(dia, slide.dia)}` : t.planDiapoPerdida;
+        tarjeta.append(tipo);
+    } else if (slide.tipo === "ejercicio") {
+        const tipo = document.createElement("p");
+        tipo.className = "plan-diapo__tipo";
+        const hallado = ejercicioDeDiapositiva(slide);
+        tipo.textContent = hallado
+            ? `${t.planDiapoEjercicio}: ${tituloGuardado(hallado.item)}`
+            : t.planDiapoPerdida;
+        tarjeta.append(tipo);
+    } else {
+        const titulo = document.createElement("input");
+        titulo.className = "plan-input";
+        titulo.type = "text";
+        titulo.maxLength = 80;
+        titulo.placeholder = t.planDiapoTituloPh;
+        titulo.setAttribute("aria-label", t.planDiapoTitulo);
+        titulo.value = slide.titulo;
+        titulo.addEventListener("input", () => {
+            slide.titulo = titulo.value.slice(0, 80);
+            guardarPlan();
+        });
+        const texto = document.createElement("textarea");
+        texto.className = "plan-input";
+        texto.maxLength = 500;
+        texto.rows = 3;
+        texto.placeholder = t.planDiapoTextoPh;
+        texto.setAttribute("aria-label", t.planDiapoTexto);
+        texto.value = slide.texto;
+        texto.addEventListener("input", () => {
+            slide.texto = texto.value.slice(0, 500);
+            guardarPlan();
+        });
+        tarjeta.append(titulo, texto, imagenDiapositiva(slide, indice));
+    }
+    const acciones = document.createElement("div");
+    acciones.className = "plan-acciones";
+    acciones.append(
+        botonPlan(t.planSubir, indice === 0, () => moverDiapositiva(indice, -1)),
+        botonPlan(t.planBajar, indice === plan.diapositivas.length - 1, () => moverDiapositiva(indice, 1)),
+        botonPlan(t.planQuitar, false, () => quitarDiapositiva(indice)),
+    );
+    tarjeta.append(acciones);
+    return tarjeta;
+}
+
+function pintarPresentacion() {
+    const caja = document.getElementById("plan-diapositivas");
+    const nueva = document.getElementById("plan-diapo-nueva");
+    if (!caja) return;
+    asegurarDiapositivas();
+    const t = traduccionesUI[idiomaActual];
+    const lleno = plan.diapositivas.length >= TOPE_DIAPOSITIVAS;
+    if (nueva) nueva.disabled = lleno;
+    caja.replaceChildren();
+
+    if (plan.dias.length) {
+        const diasFila = document.createElement("div");
+        diasFila.className = "plan-presentacion__fila";
+        const dias = document.createElement("select");
+        dias.className = "plan-input";
+        dias.setAttribute("aria-label", t.planIncluirDia);
+        plan.dias.forEach((dia, indice) => {
+            const opcion = document.createElement("option");
+            opcion.value = String(indice);
+            opcion.textContent = nombreVisible(dia, indice);
+            dias.append(opcion);
+        });
+        const incluirDia = document.createElement("button");
+        incluirDia.type = "button";
+        incluirDia.className = "plan-accion";
+        incluirDia.textContent = t.planIncluirDia;
+        incluirDia.disabled = lleno;
+        incluirDia.addEventListener("click", () => incluirDiaEnPresentacion(Number(dias.value)));
+        diasFila.append(dias, incluirDia);
+        caja.append(diasFila);
+
+        const ejercicios = [];
+        plan.dias.forEach((dia, indiceDia) => {
+            dia.ejercicios.forEach((item) => {
+                ejercicios.push({
+                    indiceDia,
+                    id: item.id,
+                    etiqueta: `${nombreVisible(dia, indiceDia)} · ${tituloGuardado(item)}`,
+                });
+            });
+        });
+        if (ejercicios.length) {
+            const ejFila = document.createElement("div");
+            ejFila.className = "plan-presentacion__fila";
+            const lista = document.createElement("select");
+            lista.className = "plan-input";
+            lista.setAttribute("aria-label", t.planIncluirEjercicio);
+            ejercicios.forEach((entrada, indice) => {
+                const opcion = document.createElement("option");
+                opcion.value = String(indice);
+                opcion.textContent = entrada.etiqueta;
+                lista.append(opcion);
+            });
+            const incluirEjercicio = document.createElement("button");
+            incluirEjercicio.type = "button";
+            incluirEjercicio.className = "plan-accion";
+            incluirEjercicio.textContent = t.planIncluirEjercicio;
+            incluirEjercicio.disabled = lleno;
+            incluirEjercicio.addEventListener("click", () => {
+                const entrada = ejercicios[Number(lista.value)];
+                if (entrada) incluirEjercicioEnPresentacion(entrada.indiceDia, entrada.id);
+            });
+            ejFila.append(lista, incluirEjercicio);
+            caja.append(ejFila);
+        }
+    }
+
+    if (!plan.diapositivas.length) {
+        const vacio = document.createElement("p");
+        vacio.className = "plan-vacio";
+        vacio.textContent = t.planDiapoVacio;
+        caja.append(vacio);
+        return;
+    }
+    plan.diapositivas.forEach((slide, indice) => {
+        caja.append(tarjetaDiapositiva(slide, indice));
+    });
+}
+
+async function elegirImagenDiapositiva(evento, indice) {
+    const archivo = evento.target.files && evento.target.files[0];
+    evento.target.value = "";
+    const error = document.getElementById("plan-diapo-error");
+    const t = traduccionesUI[idiomaActual];
+    asegurarDiapositivas();
+    if (!archivo || !plan.diapositivas[indice]) return;
+    try {
+        const data = await comprimirImagen(archivo, { maxLado: 900, tope: 140_000 });
+        if (!data) {
+            if (error) {
+                error.hidden = false;
+                error.textContent = t.planImagenGrande;
+            }
+            return;
+        }
+        if (error) error.hidden = true;
+        plan.diapositivas[indice].imagen = data;
+        guardarPlan();
+        pintarPresentacion();
+    } catch {
+        if (error) {
+            error.hidden = false;
+            error.textContent = t.planImagenMala;
+        }
+    }
+}
+
+function quitarImagenDiapositiva(indice) {
+    asegurarDiapositivas();
+    if (!plan.diapositivas[indice]) return;
+    plan.diapositivas[indice].imagen = "";
+    const error = document.getElementById("plan-diapo-error");
+    if (error) error.hidden = true;
+    guardarPlan();
+    pintarPresentacion();
+}
+
+async function bloqueLogo() {
+    if (!plan.logo) return null;
+    try {
+        const logo = await cargarImagen(plan.logo);
+        const anchoPx = logo.naturalWidth || logo.width;
+        const altoPx = logo.naturalHeight || logo.height;
+        const caja = encajar(anchoPx, altoPx, 160, 64);
+        return {
+            tipo: "logo",
+            jpeg: bytesDeDataUrl(plan.logo),
+            pxAncho: anchoPx,
+            pxAlto: altoPx,
+            ancho: caja.ancho,
+            alto: caja.alto,
+        };
+    } catch {
+        return null;
+    }
+}
+
+async function bloqueImagenSuelta(dataUrl, maxAncho, maxAlto) {
+    try {
+        const imagen = await cargarImagen(dataUrl);
+        const anchoPx = imagen.naturalWidth || imagen.width;
+        const altoPx = imagen.naturalHeight || imagen.height;
+        const caja = encajar(anchoPx, altoPx, maxAncho, maxAlto);
+        return {
+            jpeg: bytesDeDataUrl(dataUrl),
+            pxAncho: anchoPx,
+            pxAlto: altoPx,
+            ancho: caja.ancho,
+            alto: caja.alto,
+        };
+    } catch {
+        return null;
+    }
+}
+
+async function bloquesDelPlan() {
+    const t = traduccionesUI[idiomaActual];
+    const bloques = [];
+    const logo = await bloqueLogo();
+    if (logo) bloques.push(logo);
+    bloques.push({ tipo: "titulo", texto: t.planTitulo });
+    const paciente = textoPlano(plan.paciente, 80);
+    const info = textoPlano(plan.pacienteInfo, 400);
+    if (paciente || info) {
+        bloques.push({ tipo: "etiqueta", texto: t.planPaciente });
+        if (paciente) bloques.push({ tipo: "paciente", texto: paciente });
+        info.split("\n").map((linea) => linea.trim()).filter(Boolean).forEach((linea) => {
+            bloques.push({ tipo: "info", texto: linea });
+        });
+    }
+    if (plan.imagen) {
+        try {
+            const propia = await cargarImagen(plan.imagen);
+            const caja = encajar(propia.naturalWidth || propia.width, propia.naturalHeight || propia.height, 220, 200);
+            bloques.push({
+                tipo: "propia",
+                jpeg: bytesDeDataUrl(plan.imagen),
+                pxAncho: propia.naturalWidth || propia.width,
+                pxAlto: propia.naturalHeight || propia.height,
+                ancho: caja.ancho,
+                alto: caja.alto,
+                texto: t.planTuImagen,
+            });
+        } catch {
+            /* la rutina se imprime igual si la foto ya no se puede leer */
+        }
+    }
+    const materiales = await materialesFigura();
+    const sexo = plan.figura === "hombre" ? "hombre" : "mujer";
+    for (const [indice, dia] of plan.dias.entries()) {
+        bloques.push({ tipo: "dia", texto: nombreVisible(dia, indice) });
+        for (const [numero, item] of dia.ejercicios.entries()) {
+            bloques.push({ tipo: "ejercicio", texto: `${numero + 1}. ${tituloGuardado(item)}` });
+            const lado = await bloqueLadoEjercicio(item, materiales, sexo);
+            if (lado) bloques.push(lado);
+            const nota = String(item.nota || "").replace(/\s+/g, " ").trim();
+            if (nota) bloques.push({ tipo: "nota", texto: nota });
+        }
+    }
+    bloques.push(...await bloquesDeDiapositivas(materiales, sexo, logo));
+    return bloques;
+}
+
+async function bloquesDeDiapositivas(materiales, sexo, logo) {
+    const bloques = [];
+    asegurarDiapositivas();
+    for (const slide of plan.diapositivas) {
+        if (slide.tipo === "dia") {
+            const dia = plan.dias[slide.dia];
+            if (!dia) continue;
+            bloques.push({ tipo: "salto" });
+            if (logo) bloques.push(logo);
+            bloques.push({ tipo: "diapoTitulo", texto: nombreVisible(dia, slide.dia) });
+            for (const [numero, item] of dia.ejercicios.entries()) {
+                bloques.push({ tipo: "ejercicio", texto: `${numero + 1}. ${tituloGuardado(item)}` });
+                const lado = await bloqueLadoEjercicio(item, materiales, sexo);
+                if (lado) bloques.push(lado);
+                const nota = String(item.nota || "").replace(/\s+/g, " ").trim();
+                if (nota) bloques.push({ tipo: "nota", texto: nota });
+            }
+            continue;
+        }
+        if (slide.tipo === "ejercicio") {
+            const hallado = ejercicioDeDiapositiva(slide);
+            if (!hallado) continue;
+            bloques.push({ tipo: "salto" });
+            if (logo) bloques.push(logo);
+            bloques.push({ tipo: "diapoTitulo", texto: tituloGuardado(hallado.item) });
+            const lado = await bloqueLadoEjercicio(hallado.item, materiales, sexo);
+            if (lado) bloques.push(lado);
+            const nota = String(hallado.item.nota || "").replace(/\s+/g, " ").trim();
+            if (nota) bloques.push({ tipo: "nota", texto: nota });
+            continue;
+        }
+        const titulo = textoPlano(slide.titulo, 80);
+        const lineas = textoPlano(slide.texto, 500).split("\n").map((linea) => linea.trim()).filter(Boolean);
+        if (!titulo && !lineas.length && !slide.imagen) continue;
+        bloques.push({ tipo: "salto" });
+        if (logo) bloques.push(logo);
+        if (titulo) bloques.push({ tipo: "diapoTitulo", texto: titulo });
+        lineas.forEach((linea) => bloques.push({ tipo: "diapoTexto", texto: linea }));
+        if (slide.imagen) {
+            const imagen = await bloqueImagenSuelta(slide.imagen, 460, 340);
+            if (imagen) bloques.push({ tipo: "diapoImagen", ...imagen });
+        }
+    }
+    return bloques;
+}
+
+async function bloqueLadoEjercicio(item, materiales, sexo) {
+    const t = traduccionesUI[idiomaActual];
+    const piezas = [];
+    if (materiales) {
+        const marcas = marcasDelDia({ ejercicios: [item] }, materiales.zonaMuscular);
+        if (marcas.length) {
+            try {
+                const frente = await jpegFigura(sexo, "frente", marcas, materiales.atlas, 420);
+                const espalda = await jpegFigura(sexo, "espalda", marcas, materiales.atlas, 420);
+                const ancho = 78;
+                piezas.push({
+                    ...frente,
+                    ancho,
+                    alto: ancho * frente.pxAlto / frente.pxAncho,
+                    pie: t.planFrente,
+                });
+                piezas.push({
+                    ...espalda,
+                    ancho,
+                    alto: ancho * espalda.pxAlto / espalda.pxAncho,
+                    pie: t.planEspalda,
+                });
+            } catch {
+                /* el ejercicio sigue en la lista si el atlas no carga */
+            }
+        }
+    }
+    if (item.imagen) {
+        try {
+            const propia = await cargarImagen(item.imagen);
+            const altoReferencia = piezas.length ? Math.max(...piezas.map((pieza) => pieza.alto)) : 150;
+            const caja = encajar(
+                propia.naturalWidth || propia.width,
+                propia.naturalHeight || propia.height,
+                110,
+                altoReferencia,
+            );
+            piezas.push({
+                jpeg: bytesDeDataUrl(item.imagen),
+                pxAncho: propia.naturalWidth || propia.width,
+                pxAlto: propia.naturalHeight || propia.height,
+                ancho: caja.ancho,
+                alto: caja.alto,
+                pie: t.planTuImagen,
+            });
+        } catch {
+            /* la figura de la página se imprime aunque la foto del ejercicio falle */
+        }
+    }
+    return piezas.length ? { tipo: "lado", piezas } : null;
+}
+
+function paginasDelPlan(bloques) {
+    const paginas = [[]];
+    let y = PDF_TOPE;
+    const nueva = () => {
+        paginas.push([]);
+        y = PDF_TOPE;
+    };
+    bloques.forEach((bloque, indice) => {
+        if (bloque.tipo === "salto") {
+            if (paginas.at(-1).length) nueva();
+            return;
+        }
+        if (bloque.tipo === "logo") {
+            const necesario = bloque.alto + 16;
+            if (paginas.at(-1).length && y - necesario < PDF_MARGEN_INF) nueva();
+            y -= bloque.alto;
+            paginas.at(-1).push({
+                jpeg: bloque.jpeg,
+                pxAncho: bloque.pxAncho,
+                pxAlto: bloque.pxAlto,
+                x: (PDF_ANCHO - bloque.ancho) / 2,
+                y,
+                ancho: bloque.ancho,
+                alto: bloque.alto,
+            });
+            y -= 14;
+            return;
+        }
+        if (bloque.tipo === "propia") {
+            const necesario = (paginas.at(-1).length ? 10 : 0) + bloque.alto + 28;
+            if (paginas.at(-1).length && y - necesario < PDF_MARGEN_INF) nueva();
+            if (paginas.at(-1).length) y -= 10;
+            y -= bloque.alto;
+            paginas.at(-1).push({
+                jpeg: bloque.jpeg,
+                pxAncho: bloque.pxAncho,
+                pxAlto: bloque.pxAlto,
+                x: PDF_MARGEN_X,
+                y,
+                ancho: bloque.ancho,
+                alto: bloque.alto,
+            });
+            y -= 14;
+            paginas.at(-1).push({
+                font: "F1", size: 9, x: PDF_MARGEN_X, y, color: "0.35 0.35 0.35", texto: bloque.texto,
+            });
+            y -= 16;
+            return;
+        }
+        if (bloque.tipo === "diapoImagen") {
+            const necesario = (paginas.at(-1).length ? 12 : 0) + bloque.alto + 16;
+            if (paginas.at(-1).length && y - necesario < PDF_MARGEN_INF) nueva();
+            if (paginas.at(-1).length) y -= 12;
+            y -= bloque.alto;
+            paginas.at(-1).push({
+                jpeg: bloque.jpeg,
+                pxAncho: bloque.pxAncho,
+                pxAlto: bloque.pxAlto,
+                x: (PDF_ANCHO - bloque.ancho) / 2,
+                y,
+                ancho: bloque.ancho,
+                alto: bloque.alto,
+            });
+            y -= 16;
+            return;
+        }
+        if (bloque.tipo === "lado") {
+            const alto = Math.max(...bloque.piezas.map((pieza) => pieza.alto));
+            const necesario = (paginas.at(-1).length ? 6 : 0) + alto + 28;
+            if (paginas.at(-1).length && y - necesario < PDF_MARGEN_INF) nueva();
+            if (paginas.at(-1).length) y -= 6;
+            y -= alto;
+            const base = y;
+            let x = PDF_MARGEN_X;
+            bloque.piezas.forEach((pieza) => {
+                paginas.at(-1).push({
+                    jpeg: pieza.jpeg,
+                    pxAncho: pieza.pxAncho,
+                    pxAlto: pieza.pxAlto,
+                    x,
+                    y: base + (alto - pieza.alto),
+                    ancho: pieza.ancho,
+                    alto: pieza.alto,
+                });
+                paginas.at(-1).push({
+                    font: "F1",
+                    size: 9,
+                    x: x + Math.max(0, (pieza.ancho - medirTextoPdf(pieza.pie, false, 9)) / 2),
+                    y: base - 12,
+                    color: "0.35 0.35 0.35",
+                    texto: pieza.pie,
+                });
+                x += pieza.ancho + 12;
+            });
+            y = base - 28;
+            return;
+        }
+        const estilo = PDF_ESTILO[bloque.tipo];
+        const sangria = estilo.indent || 0;
+        const lineas = partirTextoPdf(
+            bloque.texto,
+            estilo.font === "F2",
+            estilo.size,
+            PDF_ANCHO - PDF_MARGEN_X * 2 - sangria,
+        );
+        const altoTexto = (paginas.at(-1).length ? estilo.gapBefore : 0) + lineas.length * estilo.leading;
+        let reserva = 0;
+        const siguiente = bloques[indice + 1];
+        if (bloque.tipo === "ejercicio" && siguiente && siguiente.tipo === "lado") {
+            reserva = 6 + Math.max(...siguiente.piezas.map((pieza) => pieza.alto)) + 28;
+        } else if (bloque.tipo === "dia") {
+            reserva = estilo.leading;
+        }
+        if (paginas.at(-1).length && y - altoTexto - reserva < PDF_MARGEN_INF) nueva();
+        if (paginas.at(-1).length) y -= estilo.gapBefore;
+        lineas.forEach((linea) => {
+            if (paginas.at(-1).length && y < PDF_MARGEN_INF) nueva();
+            const medida = medirTextoPdf(linea, estilo.font === "F2", estilo.size);
+            const x = estilo.centro
+                ? Math.max(PDF_MARGEN_X, (PDF_ANCHO - medida) / 2)
+                : PDF_MARGEN_X + sangria;
+            paginas.at(-1).push({
+                font: estilo.font,
+                size: estilo.size,
+                x,
+                y,
+                color: estilo.color,
+                texto: linea,
+            });
+            y -= estilo.leading;
+        });
+        if (bloque.tipo === "titulo" || bloque.tipo === "diapoTitulo") {
+            y -= 4;
+            paginas.at(-1).push({ linea: true, x1: PDF_MARGEN_X, x2: PDF_ANCHO - PDF_MARGEN_X, y });
+            y -= 12;
+        }
+    });
+    if (paginas.length > 1) {
+        paginas.forEach((pagina, indice) => {
+            pagina.push({
+                font: "F1",
+                size: 9,
+                x: PDF_ANCHO - PDF_MARGEN_X - 24,
+                y: 28,
+                color: "0.4 0.4 0.4",
+                texto: `${indice + 1} / ${paginas.length}`,
+            });
+        });
+    }
+    return paginas;
+}
+
+function literalPdf(texto) {
+    let salida = "(";
+    for (const letra of String(texto)) {
+        const codigo = letra.codePointAt(0);
+        let byte = 63;
+        if ((codigo >= 32 && codigo <= 126) || (codigo >= 160 && codigo <= 255)) byte = codigo;
+        else if (WIN_ANSI_EXTRA[letra] != null) byte = WIN_ANSI_EXTRA[letra];
+        if (byte === 40 || byte === 41 || byte === 92) salida += `\\${String.fromCharCode(byte)}`;
+        else if (byte < 32 || byte > 126) salida += `\\${byte.toString(8).padStart(3, "0")}`;
+        else salida += String.fromCharCode(byte);
+    }
+    return `${salida})`;
+}
+
+function comandoPdf(item) {
+    if (item.linea) {
+        const color = item.color || "0.75 0.75 0.75";
+        return `${item.x1} ${item.y} m ${item.x2} ${item.y} l ${color} RG ${item.grosor || 0.6} w S\n`;
+    }
+    if (item.jpeg) {
+        const n = (valor) => Math.round(valor * 100) / 100;
+        return `q\n${n(item.ancho)} 0 0 ${n(item.alto)} ${n(item.x)} ${n(item.y)} cm\n/${item.nombre} Do\nQ\n`;
+    }
+    return `BT /${item.font} ${item.size} Tf ${item.color} rg 1 0 0 1 ${item.x} ${item.y} Tm ${literalPdf(item.texto)} Tj ET\n`;
+}
+
+function bytesAscii(texto) {
+    const bytes = new Uint8Array(texto.length);
+    for (let i = 0; i < texto.length; i += 1) bytes[i] = texto.charCodeAt(i) & 255;
+    return bytes;
+}
+
+function unirBytes(partes) {
+    const salida = new Uint8Array(partes.reduce((total, parte) => total + parte.length, 0));
+    let offset = 0;
+    partes.forEach((parte) => {
+        salida.set(parte, offset);
+        offset += parte.length;
+    });
+    return salida;
+}
+
+function documentoPdf(paginas) {
+    const cuerpos = [];
+    const agregar = (contenido) => {
+        cuerpos.push(typeof contenido === "string" ? bytesAscii(contenido) : contenido);
+        return cuerpos.length;
+    };
+    agregar("<< /Type /Catalog /Pages 2 0 R >>");
+    agregar("");
+    agregar("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+    agregar("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+    const hijos = paginas.map((comandos) => {
+        const imagenes = [];
+        const flujo = bytesAscii(comandos.map((item) => {
+            if (!item.jpeg) return comandoPdf(item);
+            const nombre = `Im${imagenes.length}`;
+            imagenes.push(item);
+            return comandoPdf({ ...item, nombre });
+        }).join(""));
+        const idFlujo = agregar(unirBytes([
+            bytesAscii(`<< /Length ${flujo.length} >>\nstream\n`),
+            flujo,
+            bytesAscii("\nendstream"),
+        ]));
+        const recursos = imagenes.map((item, i) => {
+            const id = agregar(unirBytes([
+                bytesAscii(`<< /Type /XObject /Subtype /Image /Width ${item.pxAncho} /Height ${item.pxAlto} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${item.jpeg.length} >>\nstream\n`),
+                item.jpeg,
+                bytesAscii("\nendstream"),
+            ]));
+            return `/Im${i} ${id} 0 R`;
+        });
+        const xobject = recursos.length ? ` /XObject << ${recursos.join(" ")} >>` : "";
+        return agregar(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PDF_ANCHO} ${PDF_ALTO}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobject} >> /Contents ${idFlujo} 0 R >>`);
+    });
+    cuerpos[1] = bytesAscii(`<< /Type /Pages /Kids [${hijos.map((id) => `${id} 0 R`).join(" ")}] /Count ${hijos.length} >>`);
+    const partes = [bytesAscii("%PDF-1.4\n")];
+    const offsets = [0];
+    let cursor = partes[0].length;
+    cuerpos.forEach((cuerpo, indice) => {
+        offsets.push(cursor);
+        const envuelto = unirBytes([
+            bytesAscii(`${indice + 1} 0 obj\n`),
+            cuerpo,
+            bytesAscii("\nendobj\n"),
+        ]);
+        partes.push(envuelto);
+        cursor += envuelto.length;
+    });
+    let tabla = `xref\n0 ${cuerpos.length + 1}\n0000000000 65535 f \n`;
+    offsets.slice(1).forEach((offset) => {
+        tabla += `${String(offset).padStart(10, "0")} 00000 n \n`;
+    });
+    tabla += `trailer\n<< /Size ${cuerpos.length + 1} /Root 1 0 R >>\nstartxref\n${cursor}\n%%EOF`;
+    partes.push(bytesAscii(tabla));
+    return unirBytes(partes);
+}
+
+async function agregarMarca(paginas) {
+    let imagen = null;
+    try {
+        const marca = await cargarImagen("/logo.png");
+        const altoPx = 64;
+        const anchoPx = Math.max(1, Math.round(altoPx * (marca.width / marca.height)));
+        const canvas = document.createElement("canvas");
+        canvas.width = anchoPx;
+        canvas.height = altoPx;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, anchoPx, altoPx);
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(marca, 0, 0, anchoPx, altoPx);
+        imagen = {
+            jpeg: bytesDeDataUrl(canvas.toDataURL("image/jpeg", 0.86)),
+            pxAncho: anchoPx,
+            pxAlto: altoPx,
+        };
+    } catch {
+        imagen = null;
+    }
+    const texto = "Cyber-HUD";
+    const anchoTexto = medirTextoPdf(texto, false, 8);
+    const alto = 18;
+    const ancho = imagen ? alto * imagen.pxAncho / imagen.pxAlto : 0;
+    const total = ancho + (imagen ? 6 : 0) + anchoTexto;
+    const x0 = (PDF_ANCHO - total) / 2;
+    paginas.forEach((pagina) => {
+        if (imagen) {
+            pagina.push({
+                jpeg: imagen.jpeg,
+                pxAncho: imagen.pxAncho,
+                pxAlto: imagen.pxAlto,
+                x: x0,
+                y: 16,
+                ancho,
+                alto,
+            });
+        }
+        pagina.push({
+            font: "F1",
+            size: 8,
+            x: x0 + ancho + (imagen ? 6 : 0),
+            y: 20,
+            color: "0.62 0.66 0.7",
+            texto,
+        });
+    });
+    return paginas;
+}
+
+const HOJA_X = 40;
+const HOJA_TOPE = 548;
+const HOJA_PISO = 48;
+
+function escribirPdf(pagina, x, y, texto, fuente, tamano, color) {
+    pagina.push({ font: fuente, size: tamano, x, y, color, texto });
+}
+
+async function cabezaHoja(pagina, portada) {
+    let y = HOJA_TOPE;
+    let xTexto = HOJA_X;
+    const logo = await bloqueLogo();
+    if (logo) {
+        const caja = encajar(logo.pxAncho, logo.pxAlto, 120, 30);
+        pagina.push({
+            jpeg: logo.jpeg,
+            pxAncho: logo.pxAncho,
+            pxAlto: logo.pxAlto,
+            x: HOJA_X,
+            y: y - caja.alto,
+            ancho: caja.ancho,
+            alto: caja.alto,
+        });
+        xTexto = HOJA_X + caja.ancho + 12;
+    }
+    escribirPdf(pagina, xTexto, y - 12, nombreEntrenamiento(), "F2", 15, "0.06 0.13 0.17");
+    const paciente = textoPlano(plan.paciente, 80);
+    if (paciente) escribirPdf(pagina, xTexto, y - 26, paciente, "F1", 9, "0.24 0.30 0.37");
+    y -= 38;
+    pagina.push({
+        linea: true,
+        x1: HOJA_X,
+        x2: PDF_ANCHO - HOJA_X,
+        y,
+        color: "0.08 0.83 0.90",
+        grosor: 1.4,
+    });
+    y -= 18;
+    if (!portada) return y;
+    const info = textoPlano(plan.pacienteInfo, 400);
+    const ancho = PDF_ANCHO - HOJA_X * 2;
+    info.split("\n").map((linea) => linea.trim()).filter(Boolean).forEach((linea) => {
+        partirTextoPdf(linea, false, 9, ancho).forEach((trozo) => {
+            escribirPdf(pagina, HOJA_X, y, trozo, "F1", 9, "0.24 0.30 0.37");
+            y -= 12;
+        });
+    });
+    if (plan.imagen) {
+        const imagen = await bloqueImagenSuelta(plan.imagen, 180, 70);
+        if (imagen) {
+            y -= imagen.alto;
+            pagina.push({ ...imagen, x: HOJA_X, y });
+            y -= 12;
+        }
+    }
+    return y;
+}
+
+async function prepararEjercicioPdf(item, numero, materiales, sexo) {
+    const ancho = PDF_ANCHO - HOJA_X * 2;
+    const titulos = partirTextoPdf(`${numero + 1}. ${tituloGuardado(item)}`, true, 11, ancho);
+    const carga = cargaVisible(item);
+    const cargas = carga ? partirTextoPdf(carga, false, 9, ancho) : [];
+    const nota = String(item.nota || "").replace(/\s+/g, " ").trim();
+    const notas = nota ? partirTextoPdf(nota, false, 9, ancho) : [];
+    const lado = await bloqueLadoEjercicio(item, materiales, sexo);
+    let imagenAlto = 0;
+    if (lado) {
+        lado.piezas.forEach((pieza) => {
+            const escala = Math.min(1, 62 / pieza.alto, 86 / pieza.ancho);
+            pieza.ancho *= escala;
+            pieza.alto *= escala;
+        });
+        imagenAlto = Math.max(...lado.piezas.map((pieza) => pieza.alto)) + 8;
+    }
+    const alto = 6 + titulos.length * 14 + cargas.length * 12 + notas.length * 12 + imagenAlto;
+    return { titulos, cargas, notas, lado, alto };
+}
+
+function pintarEjercicioPdf(pagina, y, bloque) {
+    bloque.titulos.forEach((linea) => {
+        escribirPdf(pagina, HOJA_X, y, linea, "F2", 11, "0.09 0.13 0.18");
+        y -= 14;
+    });
+    bloque.cargas.forEach((linea) => {
+        escribirPdf(pagina, HOJA_X, y, linea, "F1", 9, "0.04 0.43 0.47");
+        y -= 12;
+    });
+    bloque.notas.forEach((linea) => {
+        escribirPdf(pagina, HOJA_X, y, linea, "F1", 9, "0.24 0.30 0.37");
+        y -= 12;
+    });
+    if (bloque.lado) {
+        const alto = Math.max(...bloque.lado.piezas.map((pieza) => pieza.alto));
+        y -= alto;
+        let x = HOJA_X;
+        bloque.lado.piezas.forEach((pieza) => {
+            pagina.push({
+                jpeg: pieza.jpeg,
+                pxAncho: pieza.pxAncho,
+                pxAlto: pieza.pxAlto,
+                x,
+                y,
+                ancho: pieza.ancho,
+                alto: pieza.alto,
+            });
+            x += pieza.ancho + 8;
+        });
+        y -= 8;
+    }
+    return y - 8;
+}
+
+async function volcarDiaPdf(paginas, dia, indice, portada, materiales, sexo) {
+    let pagina = [];
+    paginas.push(pagina);
+    let y = await cabezaHoja(pagina, portada);
+    const titulo = nombreVisible(dia, indice);
+    const ponerTitulo = () => {
+        escribirPdf(pagina, HOJA_X, y, titulo, "F2", 12, "0.04 0.43 0.47");
+        y -= 18;
+    };
+    ponerTitulo();
+    for (let numero = 0; numero < dia.ejercicios.length; numero += 1) {
+        const bloque = await prepararEjercicioPdf(dia.ejercicios[numero], numero, materiales, sexo);
+        if (y - bloque.alto < HOJA_PISO) {
+            pagina = [];
+            paginas.push(pagina);
+            y = await cabezaHoja(pagina, false);
+            ponerTitulo();
+        }
+        y = pintarEjercicioPdf(pagina, y, bloque);
+    }
+}
+
+async function volcarDiapositivasPdf(paginas, materiales, sexo) {
+    asegurarDiapositivas();
+    for (const slide of plan.diapositivas) {
+        if (slide.tipo === "ejercicio") {
+            const hallado = ejercicioDeDiapositiva(slide);
+            if (!hallado) continue;
+            const pagina = [];
+            paginas.push(pagina);
+            let y = await cabezaHoja(pagina, false);
+            const bloque = await prepararEjercicioPdf(hallado.item, 0, materiales, sexo);
+            pintarEjercicioPdf(pagina, y, bloque);
+            continue;
+        }
+        if (slide.tipo !== "libre") continue;
+        const titulo = textoPlano(slide.titulo, 80);
+        const lineas = textoPlano(slide.texto, 500).split("\n").map((linea) => linea.trim()).filter(Boolean);
+        if (!titulo && !lineas.length && !slide.imagen) continue;
+        const pagina = [];
+        paginas.push(pagina);
+        let y = await cabezaHoja(pagina, false);
+        const ancho = PDF_ANCHO - HOJA_X * 2;
+        if (titulo) {
+            partirTextoPdf(titulo, true, 18, ancho).forEach((linea) => {
+                escribirPdf(pagina, HOJA_X, y, linea, "F2", 18, "0.06 0.13 0.17");
+                y -= 22;
+            });
+            y -= 6;
+        }
+        lineas.forEach((linea) => {
+            partirTextoPdf(linea, false, 12, ancho).forEach((trozo) => {
+                if (y < HOJA_PISO) return;
+                escribirPdf(pagina, HOJA_X, y, trozo, "F1", 12, "0.12 0.16 0.2");
+                y -= 16;
+            });
+        });
+        if (slide.imagen && y - 40 > HOJA_PISO) {
+            const imagen = await bloqueImagenSuelta(slide.imagen, ancho, Math.max(40, y - HOJA_PISO));
+            if (imagen) {
+                y -= imagen.alto;
+                pagina.push({ ...imagen, x: (PDF_ANCHO - imagen.ancho) / 2, y });
+            }
+        }
+    }
+}
+
+function numerarHojas(paginas) {
+    const nombre = nombreEntrenamiento();
+    paginas.forEach((pagina, indice) => {
+        const marca = `${indice + 1} / ${paginas.length}`;
+        escribirPdf(pagina, HOJA_X, 30, nombre, "F1", 8, "0.42 0.48 0.54");
+        escribirPdf(
+            pagina,
+            PDF_ANCHO - HOJA_X - medirTextoPdf(marca, false, 8),
+            30,
+            marca,
+            "F1",
+            8,
+            "0.42 0.48 0.54",
+        );
+    });
+}
+
+async function paginasDeLaHoja(entradas, conDiapositivas) {
+    const materiales = await materialesFigura();
+    const sexo = plan.figura === "hombre" ? "hombre" : "mujer";
+    const paginas = [];
+    for (let i = 0; i < entradas.length; i += 1) {
+        await volcarDiaPdf(paginas, entradas[i].dia, entradas[i].indice, i === 0, materiales, sexo);
+    }
+    if (conDiapositivas) await volcarDiapositivasPdf(paginas, materiales, sexo);
+    if (!paginas.length) {
+        const vacia = [];
+        await cabezaHoja(vacia, true);
+        paginas.push(vacia);
+    }
+    numerarHojas(paginas);
+    return paginas;
+}
+
+function archivoDiaPdf() {
+    const dia = diaActivo();
+    const limpio = dia ? nombreVisible(dia, plan.diaActivo).replace(/[\\/:*?"<>|]+/g, "").trim() : "";
+    return `${limpio || "dia"}.pdf`;
+}
+
+async function descargarPlanPdf(evento) {
+    const soloDia = Boolean(evento && evento.currentTarget && evento.currentTarget.id === "plan-pdf-dia");
+    if (pdfEnCurso || !plan.dias.length) return;
+    pdfEnCurso = true;
+    const botones = document.querySelectorAll("#plan-pdf, #plan-pdf-dia");
+    botones.forEach((boton) => {
+        boton.disabled = true;
+    });
+    try {
+        const entradas = soloDia
+            ? [{ dia: plan.dias[plan.diaActivo], indice: plan.diaActivo }].filter((entrada) => entrada.dia)
+            : plan.dias.map((dia, indice) => ({ dia, indice }));
+        const archivo = documentoPdf(await agregarMarca(await paginasDeLaHoja(entradas, !soloDia)));
+        const enlace = document.createElement("a");
+        const url = URL.createObjectURL(new Blob([archivo], { type: "application/pdf" }));
+        enlace.href = url;
+        enlace.download = soloDia
+            ? archivoDiaPdf()
+            : (idiomaActual === "EN" ? "routine.pdf" : "rutina.pdf");
+        document.body.append(enlace);
+        enlace.click();
+        enlace.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } finally {
+        pdfEnCurso = false;
+        botones.forEach((boton) => {
+            boton.disabled = false;
+        });
+    }
+}
+
 function inicializarPlan() {
     const crear = document.getElementById("menu-crear-rutina");
     const otroDia = document.getElementById("plan-agregar-dia");
     if (!crear || crear.dataset.ready) return;
     crear.dataset.ready = "true";
     crear.addEventListener("click", crearRutina);
+    const pdf = document.getElementById("plan-pdf");
+    if (pdf) pdf.addEventListener("click", descargarPlanPdf);
+    const pdfDia = document.getElementById("plan-pdf-dia");
+    if (pdfDia) pdfDia.addEventListener("click", descargarPlanPdf);
+    const diapositiva = document.getElementById("plan-diapo-nueva");
+    if (diapositiva) diapositiva.addEventListener("click", agregarDiapositiva);
+    const archivo = document.getElementById("plan-imagen-archivo");
+    if (archivo) archivo.addEventListener("change", elegirImagenPropia);
+    const quitarImagen = document.getElementById("plan-imagen-quitar");
+    if (quitarImagen) quitarImagen.addEventListener("click", quitarImagenPropia);
+    const logo = document.getElementById("plan-logo-archivo");
+    if (logo) logo.addEventListener("change", elegirLogo);
+    const quitarLogoBtn = document.getElementById("plan-logo-quitar");
+    if (quitarLogoBtn) quitarLogoBtn.addEventListener("click", quitarLogo);
+    const paciente = document.getElementById("plan-paciente");
+    const pacienteInfo = document.getElementById("plan-paciente-info");
+    if (paciente) {
+        paciente.addEventListener("input", () => {
+            plan.paciente = textoPlano(paciente.value, 80);
+            guardarPlan();
+            pintarHoja();
+        });
+    }
+    if (pacienteInfo) {
+        pacienteInfo.addEventListener("input", () => {
+            plan.pacienteInfo = textoPlano(pacienteInfo.value, 400);
+            guardarPlan();
+            pintarHoja();
+        });
+    }
+    const zoomHoja = document.getElementById("plan-hoja-zoom");
+    if (zoomHoja) zoomHoja.addEventListener("click", alternarHoja);
+    const verHoja = document.getElementById("plan-ver-hoja");
+    if (verHoja) verHoja.addEventListener("click", irAHoja);
+    const verEditor = document.getElementById("plan-ver-editor");
+    if (verEditor) verEditor.addEventListener("click", irAEditor);
+    document.querySelectorAll("[data-figura]").forEach((boton) => {
+        boton.addEventListener("click", () => elegirFigura(boton.dataset.figura));
+    });
     if (otroDia) otroDia.addEventListener("click", agregarDia);
     const panel = document.getElementById("plan-panel");
     const cerrar = document.getElementById("plan-cerrar");
@@ -931,9 +2856,53 @@ const traduccionesUI = {
         planAgregar: "Agregar a {dia}",
         planYa: "En {dia}",
         planNota: "Nota",
+        planObservaciones: "Observaciones",
         planSubir: "Subir",
         planBajar: "Bajar",
         planQuitar: "Quitar",
+        planPdf: "Descargar rutina",
+        planPdfDia: "Descargar este día",
+        planTuImagen: "Tu imagen",
+        planSubirImagen: "Subir imagen",
+        planQuitarImagen: "Quitar imagen",
+        planMusculosFigura: "Músculos trabajados",
+        planFigura: "Figura",
+        planMujer: "Mujer",
+        planHombre: "Hombre",
+        planFrente: "Frente",
+        planEspalda: "Espalda",
+        planImagenGrande: "Esa imagen es demasiado grande.",
+        planImagenMala: "No se pudo leer esa imagen.",
+        planLogo: "Logo de la empresa",
+        planSubirLogo: "Subir logo",
+        planPaciente: "Paciente",
+        planPacientePh: "Nombre del paciente",
+        planPacienteInfo: "Información",
+        planPacienteInfoPh: "Edad, objetivo u otra nota",
+        planEjercicioPropio: "Ejercicio propio",
+        planNombreEjercicio: "Nombre del ejercicio",
+        planSinMusculo: "Sin músculo",
+        planVista: "Vista previa",
+        planVerHoja: "Ver la hoja",
+        planEditarHoja: "Editar",
+        planAmpliar: "Ampliar",
+        planReducir: "Reducir",
+        planSeries: "Series",
+        planRepeticiones: "Repeticiones",
+        planPeso: "Peso",
+        planDescanso: "Descanso",
+        planPresentacion: "Presentación",
+        planAgregarDiapositiva: "Agregar diapositiva",
+        planIncluirDia: "Incluir día",
+        planIncluirEjercicio: "Incluir ejercicio",
+        planDiapoTitulo: "Título",
+        planDiapoTituloPh: "Título de la diapositiva",
+        planDiapoTexto: "Texto",
+        planDiapoTextoPh: "Escribe lo que quieras",
+        planDiapoDia: "Día de la rutina",
+        planDiapoEjercicio: "Ejercicio de la rutina",
+        planDiapoVacio: "Agrega una diapositiva para armar la presentación.",
+        planDiapoPerdida: "Ya no está en la rutina.",
     },
     EN: {
         placeholderBusq: "// SEARCH EXERCISE, ZONE OR EQUIPMENT...",
@@ -1022,9 +2991,53 @@ const traduccionesUI = {
         planAgregar: "Add to {dia}",
         planYa: "On {dia}",
         planNota: "Note",
+        planObservaciones: "Notes",
         planSubir: "Move up",
         planBajar: "Move down",
         planQuitar: "Remove",
+        planPdf: "Download routine",
+        planPdfDia: "Download this day",
+        planTuImagen: "Your image",
+        planSubirImagen: "Upload image",
+        planQuitarImagen: "Remove image",
+        planMusculosFigura: "Muscles worked",
+        planFigura: "Figure",
+        planMujer: "Woman",
+        planHombre: "Man",
+        planFrente: "Front",
+        planEspalda: "Back",
+        planImagenGrande: "That image is too large.",
+        planImagenMala: "That image could not be read.",
+        planLogo: "Company logo",
+        planSubirLogo: "Upload logo",
+        planPaciente: "Patient",
+        planPacientePh: "Patient name",
+        planPacienteInfo: "Information",
+        planPacienteInfoPh: "Age, goal or another note",
+        planEjercicioPropio: "Custom exercise",
+        planNombreEjercicio: "Exercise name",
+        planSinMusculo: "No muscle",
+        planVista: "Preview",
+        planVerHoja: "View the sheet",
+        planEditarHoja: "Edit",
+        planAmpliar: "Enlarge",
+        planReducir: "Reduce",
+        planSeries: "Sets",
+        planRepeticiones: "Reps",
+        planPeso: "Weight",
+        planDescanso: "Rest",
+        planPresentacion: "Presentation",
+        planAgregarDiapositiva: "Add slide",
+        planIncluirDia: "Include day",
+        planIncluirEjercicio: "Include exercise",
+        planDiapoTitulo: "Title",
+        planDiapoTituloPh: "Slide title",
+        planDiapoTexto: "Text",
+        planDiapoTextoPh: "Write anything you want",
+        planDiapoDia: "Routine day",
+        planDiapoEjercicio: "Routine exercise",
+        planDiapoVacio: "Add a slide to build the presentation.",
+        planDiapoPerdida: "No longer in the routine.",
     },
 };
 
