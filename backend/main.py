@@ -442,6 +442,9 @@ class EjercicioPlan(BaseModel):
     repeticiones: str = Field(default="", max_length=20)
     peso: str = Field(default="", max_length=30)
     descanso: str = Field(default="", max_length=20)
+    diseno: str = "fila"
+    fotoAlto: int = Field(default=96, ge=72, le=140)
+    ocultos: str = Field(default="", max_length=80)
 
 
 class DiaPlan(BaseModel):
@@ -468,6 +471,7 @@ class PlanDocumento(BaseModel):
     paciente: str = Field(default="", max_length=80)
     pacienteInfo: str = Field(default="", max_length=400)
     nombre: str = Field(default="", max_length=80)
+    orientacion: str = "horizontal"
     diapositivas: list[DiapositivaPlan] = Field(default_factory=list, max_length=20)
 
 
@@ -642,6 +646,16 @@ def _texto_libre(valor: str, tope: int) -> str:
     return valor.replace("\r\n", "\n").replace("\r", "\n").strip()[:tope]
 
 
+def _ocultos_publicos(valor: str) -> str:
+    permitidos = ("series", "repeticiones", "peso", "descanso", "nota", "imagenes")
+    vistos = []
+    for parte in str(valor or "").split(","):
+        token = parte.strip()
+        if token in permitidos and token not in vistos:
+            vistos.append(token)
+    return ",".join(vistos)
+
+
 def _documento_publico(body: PlanDocumento):
     dias = []
     for dia in body.dias:
@@ -653,6 +667,9 @@ def _documento_publico(body: PlanDocumento):
             dato["repeticiones"] = _texto_libre(ejercicio.repeticiones, 20)
             dato["peso"] = _texto_libre(ejercicio.peso, 30)
             dato["descanso"] = _texto_libre(ejercicio.descanso, 20)
+            dato["diseno"] = "pila" if ejercicio.diseno == "pila" else "fila"
+            dato["fotoAlto"] = ejercicio.fotoAlto if 72 <= ejercicio.fotoAlto <= 140 else 96
+            dato["ocultos"] = _ocultos_publicos(ejercicio.ocultos)
             ejercicios.append(dato)
         dias.append({"nombre": dia.nombre, "ejercicios": ejercicios})
     activo = body.diaActivo if dias and body.diaActivo < len(dias) else 0
@@ -666,6 +683,7 @@ def _documento_publico(body: PlanDocumento):
         "paciente": _texto_libre(body.paciente, 80),
         "pacienteInfo": _texto_libre(body.pacienteInfo, 400),
         "nombre": _texto_libre(body.nombre, 80),
+        "orientacion": "vertical" if body.orientacion == "vertical" else "horizontal",
         "diapositivas": [_diapositiva_publica(item) for item in body.diapositivas],
     }
 

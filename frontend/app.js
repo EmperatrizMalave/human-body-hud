@@ -46,8 +46,24 @@ function planVacio() {
         paciente: "",
         pacienteInfo: "",
         nombre: "",
+        orientacion: "horizontal",
         diapositivas: [],
     };
+}
+
+function fotoAltoGuardada(valor) {
+    const n = Number(valor);
+    return Number.isInteger(n) && n >= 72 && n <= 140 ? n : 96;
+}
+
+function ocultosGuardados(valor) {
+    const permitidos = ["series", "repeticiones", "peso", "descanso", "nota", "imagenes"];
+    const vistos = [];
+    String(valor || "").split(",").forEach((parte) => {
+        const token = parte.trim();
+        if (permitidos.includes(token) && !vistos.includes(token)) vistos.push(token);
+    });
+    return vistos.join(",");
 }
 
 function ejercicioGuardado(item) {
@@ -64,6 +80,9 @@ function ejercicioGuardado(item) {
         repeticiones: textoCorto(item && item.repeticiones, 20),
         peso: textoCorto(item && item.peso, 30),
         descanso: textoCorto(item && item.descanso, 20),
+        diseno: item && item.diseno === "pila" ? "pila" : "fila",
+        fotoAlto: fotoAltoGuardada(item && item.fotoAlto),
+        ocultos: ocultosGuardados(item && item.ocultos),
     };
 }
 
@@ -117,6 +136,7 @@ function normalizarPlan(dato) {
         paciente: textoPlano(dato.paciente, 80),
         pacienteInfo: textoPlano(dato.pacienteInfo, 400),
         nombre: textoCorto(dato.nombre, 80),
+        orientacion: dato.orientacion === "vertical" ? "vertical" : "horizontal",
         diapositivas: Array.isArray(dato.diapositivas)
             ? dato.diapositivas.map(diapositivaGuardada).filter(Boolean).slice(0, TOPE_DIAPOSITIVAS)
             : [],
@@ -160,6 +180,70 @@ function leerPlan() {
 let planRevision = 0;
 let planEnviado = 0;
 let planGuardadoTimer = null;
+let historialPlan = [];
+let historialCursor = -1;
+let historialOcupado = false;
+let historialSucio = false;
+
+function recordarPlan() {
+    if (historialOcupado) return;
+    const foto = JSON.stringify(plan);
+    if (historialPlan[historialCursor] === foto) return;
+    historialPlan = historialPlan.slice(0, historialCursor + 1);
+    historialPlan.push(foto);
+    if (historialPlan.length > 40) historialPlan.shift();
+    historialCursor = historialPlan.length - 1;
+    historialSucio = false;
+    pintarHistorial();
+}
+
+function reiniciarHistorial() {
+    historialPlan = [JSON.stringify(plan)];
+    historialCursor = 0;
+    historialSucio = false;
+    pintarHistorial();
+}
+
+function pintarHistorial() {
+    const deshacer = document.getElementById("plan-deshacer");
+    const rehacer = document.getElementById("plan-rehacer");
+    if (deshacer) deshacer.disabled = !historialSucio && historialCursor <= 0;
+    if (rehacer) rehacer.disabled = historialSucio || historialCursor >= historialPlan.length - 1;
+}
+
+function aplicarHistorial() {
+    historialOcupado = true;
+    plan = normalizarPlan(JSON.parse(historialPlan[historialCursor]));
+    guardarPlan();
+    pintarPlan();
+    historialOcupado = false;
+    pintarHistorial();
+}
+
+function deshacerPlan() {
+    if (historialSucio) {
+        historialPlan = historialPlan.slice(0, historialCursor + 1);
+        historialPlan.push(JSON.stringify(plan));
+        historialSucio = false;
+        aplicarHistorial();
+        return;
+    }
+    if (historialCursor <= 0) return;
+    historialCursor -= 1;
+    aplicarHistorial();
+}
+
+function rehacerPlan() {
+    if (historialSucio || historialCursor >= historialPlan.length - 1) return;
+    historialCursor += 1;
+    aplicarHistorial();
+}
+
+function anunciarGuardado() {
+    const nodo = document.getElementById("plan-guardado");
+    if (!nodo) return;
+    nodo.textContent = traduccionesUI[idiomaActual].planGuardado;
+}
 
 function guardarPlanLocal() {
     const clave = clavePlanActual();
@@ -172,7 +256,10 @@ function guardarPlanLocal() {
 }
 
 function guardarPlan() {
+    if (!historialOcupado) historialSucio = true;
     guardarPlanLocal();
+    anunciarGuardado();
+    pintarHistorial();
     if (!sesionActual) return;
     planRevision += 1;
     clearTimeout(planGuardadoTimer);
@@ -201,6 +288,7 @@ async function enviarPlan(revision) {
 
 function aplicarPlanServidor(dato) {
     plan = normalizarPlan(dato);
+    reiniciarHistorial();
     planRevision += 1;
     planEnviado = planRevision;
     guardarPlanLocal();
@@ -351,6 +439,7 @@ function agregarAlPlan(ej) {
     asegurarDia();
     const dia = diaActivo();
     if (dia.ejercicios.some((item) => item.id === id)) return;
+    recordarPlan();
     dia.ejercicios.push({
         id,
         nota: "",
@@ -388,6 +477,7 @@ function agregarEjercicioPropio(titulo, muscleId) {
     asegurarDia();
     const dia = diaActivo();
     if (!dia || dia.ejercicios.length >= 80) return;
+    recordarPlan();
     dia.ejercicios.push({
         id: nuevoIdPropio(),
         nota: "",
@@ -407,8 +497,13 @@ function agregarEjercicioPropio(titulo, muscleId) {
 function quitarDelPlan(indice) {
     const dia = diaActivo();
     if (!dia || !dia.ejercicios[indice]) return;
+    recordarPlan();
     const id = dia.ejercicios[indice].id;
     dia.ejercicios.splice(indice, 1);
+    if (bloqueSeleccionado && bloqueSeleccionado.dia === plan.diaActivo) {
+        if (bloqueSeleccionado.ej === indice) bloqueSeleccionado = null;
+        else if (bloqueSeleccionado.ej > indice) bloqueSeleccionado.ej -= 1;
+    }
     asegurarDiapositivas();
     plan.diapositivas = plan.diapositivas.filter((slide) => !(
         slide.tipo === "ejercicio" && slide.dia === plan.diaActivo && slide.ejercicioId === id
@@ -423,8 +518,12 @@ function moverEnPlan(indice, delta) {
     if (!dia) return;
     const destino = indice + delta;
     if (destino < 0 || destino >= dia.ejercicios.length) return;
+    recordarPlan();
     const [item] = dia.ejercicios.splice(indice, 1);
     dia.ejercicios.splice(destino, 0, item);
+    if (bloqueSeleccionado && bloqueSeleccionado.dia === plan.diaActivo && bloqueSeleccionado.ej === indice) {
+        bloqueSeleccionado = { dia: plan.diaActivo, ej: destino };
+    }
     guardarPlan();
     pintarPlan();
 }
@@ -448,8 +547,9 @@ function crearRutina() {
 function abrirPlan() {
     const panel = document.getElementById("plan-panel");
     if (!panel || panel.open) return;
+    reiniciarHistorial();
     panel.showModal();
-    const nombre = document.getElementById("plan-nombre");
+    const nombre = document.getElementById("plan-entrenamiento");
     if (nombre) nombre.focus();
 }
 
@@ -467,6 +567,7 @@ function abrirElegir() {
         pedirCuenta();
         return;
     }
+    abrirPanelLateral();
     const destino = document.getElementById("plan-elegir-filtros");
     if (!destino) return;
     eligiendo = true;
@@ -512,9 +613,18 @@ function sincronizarVistaPlan() {
     }
     if (volver) volver.hidden = !eligiendo;
     if (otro) otro.hidden = eligiendo;
-    if (rutina) rutina.hidden = eligiendo;
     if (elegir) elegir.hidden = !eligiendo;
-    if (eligiendo) pintarListaElegir(false);
+    const editor = document.getElementById("plan-dia-editor");
+    if (editor) editor.hidden = eligiendo;
+    const panel = document.getElementById("plan-panel");
+    if (panel) {
+        panel.classList.toggle("is-eligiendo", eligiendo);
+        if (eligiendo && pantallaEstrecha()) panel.classList.add("is-capa-riel");
+    }
+    if (eligiendo) {
+        mostrarSeccion("ejercicios");
+        pintarListaElegir(false);
+    }
 }
 
 function pintarListaElegir(error) {
@@ -564,6 +674,7 @@ function pintarListaElegir(error) {
 }
 
 function agregarDia() {
+    recordarPlan();
     plan.dias.push({ nombre: "", ejercicios: [] });
     plan.diaActivo = plan.dias.length - 1;
     plan.abierta = true;
@@ -573,6 +684,7 @@ function agregarDia() {
 }
 
 function quitarDia(indice) {
+    recordarPlan();
     asegurarDiapositivas();
     plan.diapositivas = plan.diapositivas.flatMap((slide) => {
         if (slide.tipo !== "dia" && slide.tipo !== "ejercicio") return [slide];
@@ -591,6 +703,48 @@ function quitarDia(indice) {
 function elegirDia(indice) {
     plan.diaActivo = indice;
     plan.abierta = true;
+    guardarPlan();
+    pintarPlan();
+    renderizarEjercicios(listaEjerciciosActuales);
+    const seccion = document.querySelector(`#plan-hoja .plan-dia-seccion[data-dia="${indice}"]`);
+    if (seccion) seccion.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function intercambiarDiaSlides(a, b) {
+    asegurarDiapositivas();
+    plan.diapositivas.forEach((slide) => {
+        if (slide.tipo !== "dia" && slide.tipo !== "ejercicio") return;
+        if (slide.dia === a) slide.dia = b;
+        else if (slide.dia === b) slide.dia = a;
+    });
+}
+
+function moverDia(indice, delta) {
+    const destino = indice + delta;
+    if (destino < 0 || destino >= plan.dias.length) return;
+    recordarPlan();
+    intercambiarDiaSlides(indice, destino);
+    const [dia] = plan.dias.splice(indice, 1);
+    plan.dias.splice(destino, 0, dia);
+    plan.diaActivo = destino;
+    bloqueSeleccionado = null;
+    guardarPlan();
+    pintarPlan();
+    renderizarEjercicios(listaEjerciciosActuales);
+}
+
+function duplicarDia(indice) {
+    const dia = plan.dias[indice];
+    if (!dia || plan.dias.length >= 31) return;
+    recordarPlan();
+    asegurarDiapositivas();
+    plan.diapositivas.forEach((slide) => {
+        if ((slide.tipo === "dia" || slide.tipo === "ejercicio") && slide.dia > indice) slide.dia += 1;
+    });
+    plan.dias.splice(indice + 1, 0, JSON.parse(JSON.stringify(dia)));
+    plan.diaActivo = indice + 1;
+    plan.abierta = true;
+    bloqueSeleccionado = null;
     guardarPlan();
     pintarPlan();
     renderizarEjercicios(listaEjerciciosActuales);
@@ -650,43 +804,306 @@ function cargaVisible(item) {
     ].filter((par) => par[1]).map((par) => `${par[0]} ${par[1]}`).join(" · ");
 }
 
+function escribirNombreRutina(origen) {
+    const valor = origen.value.slice(0, 80);
+    plan.nombre = valor;
+    document.querySelectorAll(".js-nombre-rutina").forEach((nodo) => {
+        if (nodo !== origen) nodo.value = valor;
+    });
+    document.querySelectorAll(".plan-hoja-pie-nombre").forEach((nodo) => {
+        nodo.textContent = nombreEntrenamiento();
+    });
+    guardarPlan();
+}
+
+function campoHoja(item, clave, tope, etiqueta) {
+    const input = document.createElement("input");
+    input.className = "plan-hoja-input";
+    input.type = "text";
+    input.maxLength = tope;
+    input.dataset.clave = clave;
+    input.value = item[clave] || "";
+    input.placeholder = "—";
+    input.setAttribute("aria-label", `${etiqueta}: ${tituloGuardado(item)}`);
+    input.addEventListener("focus", recordarPlan);
+    input.addEventListener("input", () => {
+        item[clave] = input.value.slice(0, tope);
+        const panel = document.querySelector(`#plan-propiedades [data-clave="${clave}"]`);
+        if (panel && panel !== input && document.activeElement !== panel) panel.value = item[clave];
+        guardarPlan();
+    });
+    return input;
+}
+
+function escribirPaciente(origen) {
+    plan.paciente = origen.value.slice(0, 80);
+    document.querySelectorAll(".js-paciente").forEach((nodo) => {
+        if (nodo !== origen) nodo.value = plan.paciente;
+    });
+    guardarPlan();
+}
+
+function escribirObjetivo(origen) {
+    plan.pacienteInfo = origen.value.slice(0, 400);
+    document.querySelectorAll(".js-paciente-info").forEach((nodo) => {
+        if (nodo !== origen) nodo.value = plan.pacienteInfo;
+    });
+    guardarPlan();
+}
+
+function escribirTituloEjercicio(item, origen) {
+    const valor = origen.value.slice(0, 300);
+    if (idiomaActual === "ES") item.tituloEs = valor;
+    else item.tituloEn = valor;
+    document.querySelectorAll(".js-titulo-ejercicio").forEach((nodo) => {
+        if (nodo !== origen && nodo.dataset.dia === origen.dataset.dia && nodo.dataset.ej === origen.dataset.ej) {
+            nodo.value = valor;
+        }
+    });
+    guardarPlan();
+}
+
+function moverEnDia(diaIndice, indice, delta) {
+    plan.diaActivo = diaIndice;
+    moverEnPlan(indice, delta);
+}
+
+function duplicarEnDia(diaIndice, indice) {
+    const dia = plan.dias[diaIndice];
+    const item = dia && dia.ejercicios[indice];
+    if (!item || dia.ejercicios.length >= 80) return;
+    recordarPlan();
+    plan.diaActivo = diaIndice;
+    dia.ejercicios.splice(indice + 1, 0, JSON.parse(JSON.stringify(item)));
+    bloqueSeleccionado = { dia: diaIndice, ej: indice + 1 };
+    guardarPlan();
+    pintarPlan();
+    renderizarEjercicios(listaEjerciciosActuales);
+}
+
+function reordenarEnDia(diaIndice, desde, hasta) {
+    const dia = plan.dias[diaIndice];
+    if (!dia || desde === hasta || desde < 0 || hasta < 0 || hasta >= dia.ejercicios.length) return;
+    recordarPlan();
+    plan.diaActivo = diaIndice;
+    const [item] = dia.ejercicios.splice(desde, 1);
+    dia.ejercicios.splice(hasta, 0, item);
+    if (bloqueSeleccionado && bloqueSeleccionado.dia === diaIndice && bloqueSeleccionado.ej === desde) {
+        bloqueSeleccionado = { dia: diaIndice, ej: hasta };
+    }
+    guardarPlan();
+    pintarPlan();
+}
+
+let bloqueSeleccionado = null;
+let pestañaPropiedad = "general";
+let paginaVista = 0;
+
+function pantallaEstrecha() {
+    return window.matchMedia("(max-width: 980px)").matches;
+}
+
+function seleccionarBloque(fila) {
+    document.querySelectorAll(".plan-hoja-ejercicio.is-seleccionado").forEach((nodo) => {
+        nodo.classList.remove("is-seleccionado");
+    });
+    fila.classList.add("is-seleccionado");
+    bloqueSeleccionado = { dia: Number(fila.dataset.dia), ej: Number(fila.dataset.ej) };
+    const panel = document.getElementById("plan-panel");
+    if (panel) {
+        panel.classList.remove("is-props-cerrado");
+        if (pantallaEstrecha()) panel.classList.add("is-capa-props");
+    }
+    pintarPropiedades();
+}
+
+function limpiarSeleccion() {
+    bloqueSeleccionado = null;
+    document.querySelectorAll(".plan-hoja-ejercicio.is-seleccionado").forEach((nodo) => {
+        nodo.classList.remove("is-seleccionado");
+    });
+    pintarPropiedades();
+}
+
+function iconoAccion(etiqueta, camino, alClick, peligro) {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.className = peligro ? "plan-icono plan-icono--peligro" : "plan-icono";
+    boton.setAttribute("aria-label", etiqueta);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "plan-svg");
+    svg.setAttribute("aria-hidden", "true");
+    const trazo = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    trazo.setAttribute("d", camino);
+    svg.append(trazo);
+    boton.append(svg);
+    boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        alClick();
+    });
+    return boton;
+}
+
+function aspectoTarjeta(fila, item) {
+    fila.classList.toggle("is-pila", item.diseno === "pila");
+    const ocultos = new Set(ocultosGuardados(item.ocultos).split(",").filter(Boolean));
+    ["series", "repeticiones", "peso", "descanso", "nota", "imagenes"].forEach((clave) => {
+        fila.classList.toggle(`is-sin-${clave}`, ocultos.has(clave));
+    });
+    fila.style.setProperty("--foto-alto", `${fotoAltoGuardada(item.fotoAlto)}px`);
+}
+
+function pillCarga(item, clave, tope, etiqueta) {
+    const caja = document.createElement("label");
+    caja.className = `plan-pill plan-pill--${clave}`;
+    const nombre = document.createElement("span");
+    nombre.className = "plan-pill__nombre";
+    nombre.textContent = etiqueta;
+    caja.append(nombre, campoHoja(item, clave, tope, etiqueta));
+    return caja;
+}
+
 function filaHoja(item, diaIndice, ejercicioIndice) {
     const t = traduccionesUI[idiomaActual];
     const fila = document.createElement("li");
-    fila.className = "plan-hoja-ejercicio";
+    fila.className = "plan-hoja-ejercicio plan-tarjeta";
     fila.dataset.dia = String(diaIndice);
     fila.dataset.ej = String(ejercicioIndice);
-    const titulo = document.createElement("strong");
-    titulo.textContent = tituloGuardado(item);
-    fila.append(titulo);
-    const carga = cargaVisible(item);
-    if (carga) {
-        const meta = document.createElement("p");
-        meta.className = "plan-hoja-meta";
-        meta.textContent = carga;
-        fila.append(meta);
-    }
-    const nota = String(item.nota || "").trim();
-    if (nota) {
-        const texto = document.createElement("p");
-        texto.className = "plan-hoja-nota";
-        texto.textContent = nota;
-        fila.append(texto);
-    }
+    aspectoTarjeta(fila, item);
+    fila.addEventListener("click", () => seleccionarBloque(fila));
+    const cabeza = document.createElement("div");
+    cabeza.className = "plan-tarjeta__cabeza";
+    const asa = document.createElement("button");
+    asa.type = "button";
+    asa.className = "plan-asa";
+    asa.draggable = true;
+    asa.textContent = "⋮⋮";
+    asa.setAttribute("aria-label", t.planMover);
+    asa.addEventListener("dragstart", (evento) => {
+        evento.dataTransfer.setData("text/plain", `${diaIndice}:${ejercicioIndice}`);
+        evento.dataTransfer.effectAllowed = "move";
+    });
+    const titulo = document.createElement("input");
+    titulo.className = "plan-hoja-input plan-tarjeta__titulo js-titulo-ejercicio";
+    titulo.type = "text";
+    titulo.maxLength = 300;
+    titulo.dataset.dia = String(diaIndice);
+    titulo.dataset.ej = String(ejercicioIndice);
+    titulo.value = tituloGuardado(item);
+    titulo.setAttribute("aria-label", t.planNombreEjercicio);
+    titulo.addEventListener("focus", () => {
+        seleccionarBloque(fila);
+        recordarPlan();
+    });
+    titulo.addEventListener("input", () => escribirTituloEjercicio(item, titulo));
+    const acciones = document.createElement("div");
+    acciones.className = "plan-bloque__acciones plan-tarjeta__acciones";
+    const total = plan.dias[diaIndice] ? plan.dias[diaIndice].ejercicios.length : 0;
+    const mas = document.createElement("details");
+    mas.className = "plan-mas";
+    const resumen = document.createElement("summary");
+    resumen.className = "plan-icono";
+    resumen.setAttribute("aria-label", t.planMas);
+    resumen.textContent = "⋯";
+    const menu = document.createElement("div");
+    menu.className = "plan-mas__menu";
+    menu.append(
+        botonPlan(t.planSubir, ejercicioIndice === 0, () => moverEnDia(diaIndice, ejercicioIndice, -1)),
+        botonPlan(t.planBajar, ejercicioIndice === total - 1, () => moverEnDia(diaIndice, ejercicioIndice, 1)),
+    );
+    mas.append(resumen, menu);
+    acciones.append(
+        iconoAccion(t.planDuplicar, "M8 8h9v9M8 8l8 8M6 16H5a1 1 0 0 1-1-1V5h10v1", () => duplicarEnDia(diaIndice, ejercicioIndice), false),
+        iconoAccion(t.planEliminar, "M5 7h14M9 7V5h6v2M8 7l1 12h6l1-12", () => {
+            plan.diaActivo = diaIndice;
+            quitarDelPlan(ejercicioIndice);
+        }, true),
+        mas,
+    );
+    cabeza.append(asa, titulo, acciones);
+    const cuerpo = document.createElement("div");
+    cuerpo.className = "plan-tarjeta__cuerpo";
     const fotos = document.createElement("div");
     fotos.className = "plan-hoja-fotos";
-    const atlas = document.createElement("div");
-    atlas.className = "plan-hoja-atlas";
-    atlas.dataset.dia = String(diaIndice);
-    atlas.dataset.ej = String(ejercicioIndice);
-    fotos.append(atlas);
-    if (item.imagen) {
+    if (!item.imagen) {
+        const atlas = document.createElement("div");
+        atlas.className = "plan-hoja-atlas";
+        atlas.dataset.dia = String(diaIndice);
+        atlas.dataset.ej = String(ejercicioIndice);
+        fotos.append(atlas);
+    } else {
         const img = document.createElement("img");
         img.src = item.imagen;
         img.alt = t.planTuImagen;
+        img.addEventListener("click", () => {
+            const archivo = fotos.querySelector("input[type=file]");
+            if (archivo) archivo.click();
+        });
         fotos.append(img);
     }
-    fila.append(fotos);
+    const etiqueta = document.createElement("label");
+    etiqueta.className = "plan-subir";
+    const archivo = document.createElement("input");
+    archivo.type = "file";
+    archivo.accept = "image/jpeg,image/png,image/webp,image/gif";
+    archivo.setAttribute("aria-label", `${t.planSubirImagen}: ${tituloGuardado(item)}`);
+    const texto = document.createElement("span");
+    texto.textContent = t.planSubirImagen;
+    etiqueta.append(archivo, texto);
+    archivo.addEventListener("change", (evento) => {
+        plan.diaActivo = diaIndice;
+        elegirImagenEjercicio(evento, ejercicioIndice);
+    });
+    fotos.append(etiqueta);
+    const datos = document.createElement("div");
+    datos.className = "plan-tarjeta__datos";
+    const carga = document.createElement("div");
+    carga.className = "plan-hoja-carga";
+    carga.append(
+        pillCarga(item, "series", 20, t.planSeries),
+        pillCarga(item, "repeticiones", 20, t.planRepeticiones),
+        pillCarga(item, "peso", 30, t.planPeso),
+        pillCarga(item, "descanso", 20, t.planDescanso),
+    );
+    const notaCaja = document.createElement("label");
+    notaCaja.className = "plan-tarjeta__nota";
+    const notaNombre = document.createElement("span");
+    notaNombre.textContent = t.planObservaciones;
+    const nota = document.createElement("textarea");
+    nota.className = "plan-hoja-input plan-hoja-nota-input js-nota-ejercicio";
+    nota.rows = 2;
+    nota.maxLength = 200;
+    nota.dataset.dia = String(diaIndice);
+    nota.dataset.ej = String(ejercicioIndice);
+    nota.value = item.nota || "";
+    nota.placeholder = t.planObservacionesPh || t.planObservaciones;
+    nota.setAttribute("aria-label", `${t.planObservaciones}: ${tituloGuardado(item)}`);
+    nota.addEventListener("focus", () => {
+        seleccionarBloque(fila);
+        recordarPlan();
+    });
+    nota.addEventListener("input", () => {
+        item.nota = nota.value.slice(0, 200);
+        const panel = document.querySelector("#plan-propiedades .js-nota-panel");
+        if (panel && document.activeElement !== panel) panel.value = item.nota;
+        guardarPlan();
+    });
+    notaCaja.append(notaNombre, nota);
+    datos.append(carga, notaCaja);
+    cuerpo.append(fotos, datos);
+    fila.addEventListener("dragover", (evento) => {
+        evento.preventDefault();
+        evento.dataTransfer.dropEffect = "move";
+    });
+    fila.addEventListener("drop", (evento) => {
+        evento.preventDefault();
+        const crudo = evento.dataTransfer.getData("text/plain");
+        const [origenDia, origenEj] = crudo.split(":").map(Number);
+        if (origenDia !== diaIndice || !Number.isInteger(origenEj)) return;
+        reordenarEnDia(diaIndice, origenEj, ejercicioIndice);
+    });
+    fila.append(cabeza, cuerpo);
     return fila;
 }
 
@@ -744,61 +1161,148 @@ function campoCarga(item, diaIndice, ejercicioIndice, clave, tope, etiqueta) {
     return input;
 }
 
-function paginaHoja(dia, indice, total) {
+function paginaHoja(dia, indice) {
     const t = traduccionesUI[idiomaActual];
-    const pagina = document.createElement("article");
-    pagina.className = "plan-hoja-pagina";
-    pagina.classList.toggle("is-activa", indice === plan.diaActivo);
-    const cabeza = document.createElement("header");
-    cabeza.className = "plan-hoja-pagina__cabeza";
-    if (plan.logo) {
-        const logo = document.createElement("img");
-        logo.className = "plan-hoja-logo";
-        logo.src = plan.logo;
-        logo.alt = t.planLogo;
-        cabeza.append(logo);
-    }
-    const textos = document.createElement("div");
-    const nombre = document.createElement("h3");
-    nombre.className = "plan-hoja-nombre";
-    nombre.textContent = nombreEntrenamiento();
-    textos.append(nombre);
-    const paciente = textoPlano(plan.paciente, 80);
-    if (paciente) {
-        const linea = document.createElement("p");
-        linea.className = "plan-hoja-paciente";
-        linea.textContent = paciente;
-        textos.append(linea);
-    }
-    cabeza.append(textos);
-    pagina.append(cabeza);
-    if (indice === 0) {
-        const info = textoPlano(plan.pacienteInfo, 400);
-        if (info) {
-            const bloque = document.createElement("p");
-            bloque.className = "plan-hoja-info";
-            bloque.textContent = info;
-            pagina.append(bloque);
-        }
-        if (plan.imagen) {
-            const foto = document.createElement("img");
-            foto.className = "plan-hoja-propia";
-            foto.src = plan.imagen;
-            foto.alt = t.planTuImagen;
-            pagina.append(foto);
-        }
-    }
-    const diaTitulo = document.createElement("h4");
-    diaTitulo.className = "plan-hoja-dia";
+    const seccion = document.createElement("section");
+    seccion.className = "plan-dia-seccion";
+    seccion.dataset.dia = String(indice);
+    seccion.classList.toggle("is-activa", indice === plan.diaActivo);
+    const linea = document.createElement("div");
+    linea.className = "plan-dia-linea";
+    const diaTitulo = document.createElement("input");
+    diaTitulo.className = "plan-hoja-input plan-hoja-dia";
     diaTitulo.dataset.dia = String(indice);
-    diaTitulo.textContent = nombreVisible(dia, indice);
-    pagina.append(diaTitulo);
+    diaTitulo.type = "text";
+    diaTitulo.maxLength = 40;
+    diaTitulo.value = dia.nombre;
+    diaTitulo.placeholder = t.planDiaN.replace("{n}", String(indice + 1));
+    diaTitulo.setAttribute("aria-label", t.planNombre);
+    diaTitulo.addEventListener("focus", () => {
+        plan.diaActivo = indice;
+        recordarPlan();
+        document.querySelectorAll("#plan-hoja .plan-dia-seccion").forEach((nodo) => {
+            nodo.classList.toggle("is-activa", nodo.dataset.dia === String(indice));
+        });
+    });
+    diaTitulo.addEventListener("input", () => {
+        dia.nombre = diaTitulo.value.slice(0, 40);
+        plan.diaActivo = indice;
+        guardarPlan();
+        document.querySelectorAll(`.hud-menu__dia[data-dia-indice="${indice}"]`).forEach((boton) => {
+            boton.textContent = nombreVisible(dia, indice);
+        });
+        const lado = document.querySelector("#plan-dias-acciones .js-nombre-dia");
+        if (lado && document.activeElement !== lado) lado.value = dia.nombre;
+    });
+    linea.append(diaTitulo);
     const lista = document.createElement("ol");
     lista.className = "plan-hoja-lista";
     dia.ejercicios.forEach((item, ejercicioIndice) => {
         lista.append(filaHoja(item, indice, ejercicioIndice));
     });
-    pagina.append(lista);
+    seccion.append(linea, lista);
+    if (indice === plan.diaActivo) {
+        const sumar = document.createElement("button");
+        sumar.type = "button";
+        sumar.className = "plan-sumar-linea";
+        sumar.textContent = t.planAgregarEjercicio;
+        sumar.addEventListener("click", () => {
+            plan.diaActivo = indice;
+            mostrarSeccion("ejercicios");
+            abrirElegir();
+        });
+        seccion.append(sumar);
+    }
+    return seccion;
+}
+
+function marcaOficial() {
+    const marca = document.createElement("div");
+    marca.className = "plan-marca-oficial";
+    const icono = document.createElement("img");
+    icono.src = "/logo.png";
+    icono.alt = "";
+    const texto = document.createElement("span");
+    texto.textContent = "BIOCINÉTICA";
+    marca.append(icono, texto);
+    return marca;
+}
+
+function fichaHoja(clase, etiqueta, control) {
+    const caja = document.createElement("label");
+    caja.className = `plan-ficha ${clase}`;
+    const nombre = document.createElement("span");
+    nombre.textContent = etiqueta;
+    caja.append(nombre, control);
+    return caja;
+}
+
+function documentoHoja() {
+    const t = traduccionesUI[idiomaActual];
+    const pagina = document.createElement("article");
+    pagina.className = "plan-hoja-pagina plan-hoja-documento";
+    pagina.addEventListener("click", (evento) => {
+        if (!evento.target.closest(".plan-hoja-ejercicio")) limpiarSeleccion();
+    });
+    const cabeza = document.createElement("header");
+    cabeza.className = "plan-hoja-pagina__cabeza";
+    const logo = document.createElement(plan.logo ? "img" : "button");
+    logo.className = plan.logo ? "plan-hoja-logo" : "plan-accion plan-hoja-logo-btn";
+    if (plan.logo) {
+        logo.src = plan.logo;
+        logo.alt = t.planLogo;
+    } else {
+        logo.type = "button";
+        logo.textContent = t.planSubirLogo;
+    }
+    logo.addEventListener("click", () => {
+        const archivo = document.getElementById("plan-logo-archivo");
+        if (archivo) archivo.click();
+    });
+    cabeza.append(logo, marcaOficial());
+    const nombre = document.createElement("input");
+    nombre.className = "plan-hoja-input plan-hoja-nombre js-nombre-rutina";
+    nombre.type = "text";
+    nombre.maxLength = 80;
+    nombre.value = plan.nombre || "";
+    nombre.placeholder = t.planTitulo;
+    nombre.setAttribute("aria-label", t.planNombreRutina);
+    nombre.addEventListener("focus", recordarPlan);
+    nombre.addEventListener("input", () => escribirNombreRutina(nombre));
+    const paciente = document.createElement("input");
+    paciente.className = "plan-hoja-input plan-hoja-paciente js-paciente";
+    paciente.type = "text";
+    paciente.maxLength = 80;
+    paciente.value = plan.paciente || "";
+    paciente.placeholder = t.planPacientePh;
+    paciente.setAttribute("aria-label", t.planPaciente);
+    paciente.addEventListener("focus", recordarPlan);
+    paciente.addEventListener("input", () => escribirPaciente(paciente));
+    const info = document.createElement("textarea");
+    info.className = "plan-hoja-input plan-hoja-info js-paciente-info";
+    info.rows = 2;
+    info.maxLength = 400;
+    info.value = plan.pacienteInfo || "";
+    info.placeholder = t.planPacienteInfoPh;
+    info.setAttribute("aria-label", t.planObjetivo);
+    info.addEventListener("focus", recordarPlan);
+    info.addEventListener("input", () => escribirObjetivo(info));
+    const fichas = document.createElement("div");
+    fichas.className = "plan-fichas";
+    fichas.append(fichaHoja("plan-ficha--paciente", t.planPaciente, paciente), fichaHoja("plan-ficha--objetivo", t.planObjetivo, info));
+    pagina.append(cabeza, nombre, fichas);
+    if (plan.imagen) {
+        const foto = document.createElement("img");
+        foto.className = "plan-hoja-propia";
+        foto.src = plan.imagen;
+        foto.alt = t.planTuImagen;
+        foto.addEventListener("click", () => {
+            const archivo = document.getElementById("plan-imagen-archivo");
+            if (archivo) archivo.click();
+        });
+        pagina.append(foto);
+    }
+    plan.dias.forEach((dia, indice) => pagina.append(paginaHoja(dia, indice)));
     const pie = document.createElement("footer");
     pie.className = "plan-hoja-pie";
     const marca = document.createElement("span");
@@ -810,12 +1314,78 @@ function paginaHoja(dia, indice, total) {
     marcaTexto.textContent = "Cyber-HUD";
     marca.append(icono, marcaTexto);
     const pieNombre = document.createElement("span");
+    pieNombre.className = "plan-hoja-pie-nombre";
     pieNombre.textContent = nombreEntrenamiento();
     const numero = document.createElement("span");
-    numero.textContent = `${indice + 1} / ${total}`;
+    numero.textContent = plan.dias.length ? `1 / ${1 + paginasDeTexto().length}` : "";
     pie.append(marca, pieNombre, numero);
     pagina.append(pie);
     return pagina;
+}
+
+
+function paginasDeTexto() {
+    return (plan.diapositivas || [])
+        .map((slide, indice) => ({ slide, indice }))
+        .filter((item) => item.slide && item.slide.tipo === "libre");
+}
+
+function paginaTexto(slide, indice, numero, total) {
+    const t = traduccionesUI[idiomaActual];
+    const pagina = document.createElement("article");
+    pagina.className = "plan-hoja-pagina plan-hoja-pagina--texto";
+    const titulo = document.createElement("input");
+    titulo.className = "plan-hoja-input plan-hoja-diapo-titulo";
+    titulo.type = "text";
+    titulo.maxLength = 80;
+    titulo.value = slide.titulo || "";
+    titulo.placeholder = t.planDiapoTituloPh;
+    titulo.setAttribute("aria-label", t.planDiapoTitulo);
+    titulo.addEventListener("focus", recordarPlan);
+    titulo.addEventListener("input", () => {
+        slide.titulo = titulo.value.slice(0, 80);
+        guardarPlan();
+    });
+    const texto = document.createElement("textarea");
+    texto.className = "plan-hoja-input";
+    texto.rows = 6;
+    texto.maxLength = 500;
+    texto.value = slide.texto || "";
+    texto.placeholder = t.planDiapoTextoPh;
+    texto.setAttribute("aria-label", t.planDiapoTexto);
+    texto.addEventListener("focus", recordarPlan);
+    texto.addEventListener("input", () => {
+        slide.texto = texto.value.slice(0, 500);
+        guardarPlan();
+    });
+    const acciones = document.createElement("div");
+    acciones.className = "plan-bloque__acciones";
+    acciones.append(botonPlan(t.planQuitar, false, () => quitarDiapositiva(indice)));
+    const pie = document.createElement("footer");
+    pie.className = "plan-hoja-pie";
+    const marca = document.createElement("span");
+    marca.className = "plan-hoja-marca";
+    marca.textContent = "Cyber-HUD";
+    const pieNombre = document.createElement("span");
+    pieNombre.className = "plan-hoja-pie-nombre";
+    pieNombre.textContent = nombreEntrenamiento();
+    const cuenta = document.createElement("span");
+    cuenta.textContent = `${numero} / ${total}`;
+    pie.append(marca, pieNombre, cuenta);
+    pagina.append(titulo, texto, acciones, pie);
+    return pagina;
+}
+
+function aplicarClaseOrientacion() {
+    const panel = document.getElementById("plan-panel");
+    const vertical = plan.orientacion === "vertical";
+    if (panel) panel.classList.toggle("is-vertical", vertical);
+    const boton = document.getElementById("plan-orientacion");
+    if (!boton) return;
+    const t = traduccionesUI[idiomaActual];
+    const etiqueta = boton.querySelector(".plan-accion__texto") || boton;
+    etiqueta.textContent = vertical ? t.planVertical : t.planHorizontal;
+    boton.setAttribute("aria-pressed", String(vertical));
 }
 
 function pintarHoja() {
@@ -824,22 +1394,45 @@ function pintarHoja() {
     const zoom = document.getElementById("plan-hoja-zoom");
     if (!caja) return;
     const t = traduccionesUI[idiomaActual];
+    aplicarClaseOrientacion();
+    const nombre = document.getElementById("plan-entrenamiento");
+    if (nombre && document.activeElement !== nombre) nombre.value = plan.nombre || "";
     if (marco) marco.classList.toggle("is-ampliada", hojaAmpliada);
     if (zoom) {
-        zoom.textContent = hojaAmpliada ? t.planReducir : t.planAmpliar;
+        const etiqueta = zoom.querySelector(".plan-accion__texto") || zoom;
+        etiqueta.textContent = hojaAmpliada ? t.planReducir : t.planAmpliar;
         zoom.setAttribute("aria-pressed", String(hojaAmpliada));
     }
+    const textos = paginasDeTexto();
+    const total = (plan.dias.length ? 1 : 0) + textos.length;
     caja.replaceChildren();
-    if (!plan.dias.length) return;
-    plan.dias.forEach((dia, indice) => {
-        caja.append(paginaHoja(dia, indice, plan.dias.length));
+    if (plan.dias.length) caja.append(documentoHoja());
+    textos.forEach((item, orden) => {
+        caja.append(paginaTexto(item.slide, item.indice, (plan.dias.length ? 1 : 0) + orden + 1, total));
     });
-    pintarFigurasHoja();
+    actualizarIndicador();
+    restaurarSeleccion();
 }
 
 function alternarHoja() {
     hojaAmpliada = !hojaAmpliada;
     pintarHoja();
+}
+
+function abrirPanelLateral() {
+    const panel = document.getElementById("plan-panel");
+    const boton = document.getElementById("plan-panel-toggle");
+    if (panel) panel.classList.remove("is-panel-cerrado");
+    if (boton) boton.setAttribute("aria-pressed", "false");
+}
+
+function alternarPanelLateral() {
+    const panel = document.getElementById("plan-panel");
+    const boton = document.getElementById("plan-panel-toggle");
+    if (!panel) return;
+    const cerrado = !panel.classList.contains("is-panel-cerrado");
+    panel.classList.toggle("is-panel-cerrado", cerrado);
+    if (boton) boton.setAttribute("aria-pressed", String(cerrado));
 }
 
 function irAHoja() {
@@ -858,13 +1451,13 @@ async function pintarFigurasHoja() {
     const materiales = await materialesFigura();
     if (token !== hojaToken || !materiales) return;
     const sexo = plan.figura === "hombre" ? "hombre" : "mujer";
-    const cajas = document.querySelectorAll("#plan-hoja .plan-hoja-atlas");
+    const cajas = document.querySelectorAll("#plan-panel .plan-hoja-atlas");
     for (const caja of cajas) {
         if (token !== hojaToken) return;
         const dia = plan.dias[Number(caja.dataset.dia)];
         const item = dia && dia.ejercicios[Number(caja.dataset.ej)];
         caja.replaceChildren();
-        if (!item) continue;
+        if (!item || item.imagen) continue;
         const marcas = marcasDelDia({ ejercicios: [item] }, materiales.zonaMuscular);
         if (!marcas.length) continue;
         for (const lado of ["frente", "espalda"]) {
@@ -873,7 +1466,12 @@ async function pintarFigurasHoja() {
             if (token !== hojaToken) return;
             canvas.setAttribute("role", "img");
             canvas.setAttribute("aria-label", lado === "frente" ? traduccionesUI[idiomaActual].planFrente : traduccionesUI[idiomaActual].planEspalda);
-            caja.append(canvas);
+            const figura = document.createElement("figure");
+            figura.className = "plan-figura-mini";
+            const pie = document.createElement("figcaption");
+            pie.textContent = lado === "frente" ? traduccionesUI[idiomaActual].planFrente : traduccionesUI[idiomaActual].planEspalda;
+            figura.append(canvas, pie);
+            caja.append(figura);
         }
     }
 }
@@ -896,28 +1494,6 @@ function pintarPlan() {
         marcarMusculosDelPlan();
         return;
     }
-
-    const etiqueta = document.createElement("label");
-    etiqueta.className = "plan-etiqueta";
-    etiqueta.htmlFor = "plan-nombre";
-    etiqueta.textContent = t.planNombre;
-
-    const nombre = document.createElement("input");
-    nombre.id = "plan-nombre";
-    nombre.className = "plan-input";
-    nombre.type = "text";
-    nombre.maxLength = 40;
-    nombre.autocomplete = "off";
-    nombre.placeholder = t.planDiaN.replace("{n}", String(plan.diaActivo + 1));
-    nombre.value = dia.nombre;
-    nombre.addEventListener("input", () => {
-        dia.nombre = nombre.value.slice(0, 40);
-        guardarPlan();
-        refrescarNombreDia();
-    });
-
-    const quitar = botonPlan(t.planQuitarDia, false, () => quitarDia(plan.diaActivo));
-    quitar.classList.add("plan-quitar-dia");
 
     const sumar = document.createElement("button");
     sumar.type = "button";
@@ -972,51 +1548,8 @@ function pintarPlan() {
     musculos.hidden = nombres.length === 0;
     musculos.textContent = nombres.length ? `${t.planMusculos}: ${nombres.join(", ")}` : "";
 
-    const lista = document.createElement("ol");
-    lista.className = "plan-lista";
-    dia.ejercicios.forEach((item, indice) => {
-        const fila = document.createElement("li");
-        fila.className = "plan-fila";
-
-        const titulo = document.createElement("p");
-        titulo.className = "plan-fila__titulo";
-        titulo.textContent = tituloGuardado(item);
-
-        const carga = document.createElement("div");
-        carga.className = "plan-carga-grid";
-        carga.append(
-            campoCarga(item, plan.diaActivo, indice, "series", 20, t.planSeries),
-            campoCarga(item, plan.diaActivo, indice, "repeticiones", 20, t.planRepeticiones),
-            campoCarga(item, plan.diaActivo, indice, "peso", 30, t.planPeso),
-            campoCarga(item, plan.diaActivo, indice, "descanso", 20, t.planDescanso),
-        );
-
-        const nota = document.createElement("input");
-        nota.className = "plan-nota";
-        nota.type = "text";
-        nota.maxLength = 200;
-        nota.value = item.nota;
-        nota.setAttribute("aria-label", `${t.planObservaciones}: ${tituloGuardado(item)}`);
-        nota.placeholder = t.planObservaciones;
-        nota.addEventListener("input", () => {
-            dia.ejercicios[indice].nota = nota.value.slice(0, 200);
-            guardarPlan();
-            refrescarTextoHoja(plan.diaActivo, indice);
-        });
-
-        const acciones = document.createElement("div");
-        acciones.className = "plan-acciones";
-        acciones.append(
-            botonPlan(t.planSubir, indice === 0, () => moverEnPlan(indice, -1)),
-            botonPlan(t.planBajar, indice === dia.ejercicios.length - 1, () => moverEnPlan(indice, 1)),
-            botonPlan(t.planQuitar, false, () => quitarDelPlan(indice)),
-        );
-
-        fila.append(titulo, fotosDelEjercicio(item, indice), carga, nota, acciones);
-        lista.append(fila);
-    });
-
-    editor.append(etiqueta, nombre, sumar, propio, formulario, quitar, musculos, lista);
+    editor.append(sumar, propio, formulario, musculos);
+    pintarDiasHerramientas();
     pintarLogo();
     pintarPaciente();
     pintarImagenPropia();
@@ -1026,6 +1559,419 @@ function pintarPlan() {
     pintarFigurasDia();
     marcarMusculosDelPlan();
     sincronizarVistaPlan();
+}
+
+function pintarDiasHerramientas() {
+    const caja = document.getElementById("plan-dias-acciones");
+    if (!caja) return;
+    const t = traduccionesUI[idiomaActual];
+    const dia = diaActivo();
+    caja.replaceChildren();
+    if (!dia) return;
+    const indice = plan.diaActivo;
+    const nombre = document.createElement("input");
+    nombre.className = "plan-input js-nombre-dia";
+    nombre.type = "text";
+    nombre.maxLength = 40;
+    nombre.value = dia.nombre;
+    nombre.placeholder = t.planDiaN.replace("{n}", String(indice + 1));
+    nombre.setAttribute("aria-label", t.planNombre);
+    nombre.addEventListener("focus", recordarPlan);
+    nombre.addEventListener("input", () => {
+        dia.nombre = nombre.value.slice(0, 40);
+        document.querySelectorAll(`.hud-menu__dia[data-dia-indice="${indice}"]`).forEach((boton) => {
+            boton.textContent = nombreVisible(dia, indice);
+        });
+        document.querySelectorAll(`.plan-hoja-dia[data-dia="${indice}"]`).forEach((campo) => {
+            if (campo !== nombre) campo.value = dia.nombre;
+        });
+        guardarPlan();
+    });
+    const quitar = botonPlan(t.planQuitarDia, false, () => quitarDia(indice));
+    quitar.classList.add("plan-quitar-dia");
+    const acciones = document.createElement("div");
+    acciones.className = "plan-dias-botones";
+    acciones.append(
+        botonPlan(t.planSubirDia, indice === 0, () => moverDia(indice, -1)),
+        botonPlan(t.planBajarDia, indice === plan.dias.length - 1, () => moverDia(indice, 1)),
+        botonPlan(t.planDuplicarDia, plan.dias.length >= 31, () => duplicarDia(indice)),
+        quitar,
+    );
+    caja.append(nombre, acciones);
+}
+
+function mostrarSeccion(nombre) {
+    const panel = document.getElementById("plan-panel");
+    document.querySelectorAll(".plan-seccion").forEach((nodo) => {
+        nodo.hidden = nodo.dataset.seccion !== nombre;
+    });
+    document.querySelectorAll(".plan-riel__btn[data-seccion]").forEach((boton) => {
+        const activo = boton.dataset.seccion === nombre;
+        boton.classList.toggle("is-activa", activo);
+        boton.setAttribute("aria-pressed", String(activo));
+    });
+    if (panel) {
+        panel.classList.remove("is-riel-cerrado");
+        if (pantallaEstrecha()) {
+            panel.classList.add("is-capa-riel");
+            panel.classList.remove("is-capa-props");
+        }
+    }
+}
+
+function actualizarIndicador() {
+    const textos = paginasDeTexto();
+    const total = Math.max(1, plan.dias.length + textos.length);
+    if (paginaVista >= total) paginaVista = 0;
+    const indicador = document.getElementById("plan-pagina-indicador");
+    const medida = document.getElementById("plan-medida");
+    const t = traduccionesUI[idiomaActual];
+    if (indicador) {
+        indicador.textContent = (t.planPagina || "Página {n} de {total}")
+            .replace("{n}", String(paginaVista + 1))
+            .replace("{total}", String(total));
+    }
+    if (medida) medida.textContent = plan.orientacion === "vertical" ? t.planMedidaV : t.planMedidaH;
+}
+
+function irPaginaDocumento(delta) {
+    const nodos = [...document.querySelectorAll("#plan-hoja .plan-dia-seccion, #plan-hoja .plan-hoja-pagina--texto")];
+    if (!nodos.length) return;
+    paginaVista = Math.max(0, Math.min(nodos.length - 1, paginaVista + delta));
+    nodos[paginaVista].scrollIntoView({ behavior: "smooth", block: "start" });
+    actualizarIndicador();
+}
+
+function restaurarSeleccion() {
+    if (!bloqueSeleccionado) {
+        pintarPropiedades();
+        return;
+    }
+    const { dia, ej } = bloqueSeleccionado;
+    const fila = document.querySelector(`#plan-hoja .plan-hoja-ejercicio[data-dia="${dia}"][data-ej="${ej}"]`);
+    if (!fila) {
+        bloqueSeleccionado = null;
+        pintarPropiedades();
+        return;
+    }
+    fila.classList.add("is-seleccionado");
+    pintarPropiedades();
+}
+
+function ajustarNumero(valor, delta) {
+    const texto = String(valor || "");
+    if (!/\d/.test(texto)) return delta > 0 ? "1" : "";
+    return texto.replace(/\d+/g, (numero) => String(Math.max(0, Number(numero) + delta)));
+}
+
+function bloqueEnEdicion() {
+    if (!bloqueSeleccionado) return null;
+    const dia = plan.dias[bloqueSeleccionado.dia];
+    const item = dia && dia.ejercicios[bloqueSeleccionado.ej];
+    if (!item) return null;
+    return { dia: bloqueSeleccionado.dia, ej: bloqueSeleccionado.ej, item };
+}
+
+function pintarPropiedades() {
+    const caja = document.getElementById("plan-propiedades");
+    if (!caja) return;
+    const t = traduccionesUI[idiomaActual];
+    const elegido = bloqueEnEdicion();
+    caja.replaceChildren();
+    const cabeza = document.createElement("div");
+    cabeza.className = "plan-props__cabeza";
+    const titulo = document.createElement("h3");
+    titulo.textContent = elegido ? t.planSeleccionado : t.planDocumento;
+    const cerrar = document.createElement("button");
+    cerrar.type = "button";
+    cerrar.className = "plan-accion";
+    cerrar.textContent = t.planOcultarPanel;
+    cerrar.addEventListener("click", () => {
+        const panel = document.getElementById("plan-panel");
+        if (!panel) return;
+        panel.classList.add("is-props-cerrado");
+        panel.classList.remove("is-capa-props");
+    });
+    cabeza.append(titulo, cerrar);
+    caja.append(cabeza);
+    if (!elegido) {
+        caja.append(propiedadesDocumento());
+        return;
+    }
+    const pestañas = document.createElement("div");
+    pestañas.className = "plan-pestañas";
+    ["general", "imagen", "diseno"].forEach((clave) => {
+        const boton = document.createElement("button");
+        boton.type = "button";
+        boton.className = "plan-pestaña";
+        boton.classList.toggle("is-activa", pestañaPropiedad === clave);
+        const textos = { general: t.planGeneral, imagen: t.planPestanaImagen, diseno: t.planDiseno };
+        boton.textContent = textos[clave];
+        boton.addEventListener("click", () => {
+            pestañaPropiedad = clave;
+            pintarPropiedades();
+        });
+        pestañas.append(boton);
+    });
+    caja.append(pestañas);
+    if (pestañaPropiedad === "imagen") caja.append(propiedadesImagen(elegido));
+    else if (pestañaPropiedad === "diseno") caja.append(propiedadesDiseno(elegido));
+    else caja.append(propiedadesGeneral(elegido));
+    const pie = document.createElement("div");
+    pie.className = "plan-props__pie";
+    const duplicar = document.createElement("button");
+    duplicar.type = "button";
+    duplicar.className = "plan-accion";
+    duplicar.textContent = t.planDuplicar;
+    duplicar.addEventListener("click", () => duplicarEnDia(elegido.dia, elegido.ej));
+    const eliminar = document.createElement("button");
+    eliminar.type = "button";
+    eliminar.className = "plan-accion plan-accion--peligro";
+    eliminar.textContent = t.planEliminar;
+    eliminar.addEventListener("click", () => {
+        plan.diaActivo = elegido.dia;
+        quitarDelPlan(elegido.ej);
+    });
+    pie.append(duplicar, eliminar);
+    caja.append(pie);
+    pintarFigurasHoja();
+}
+
+function propiedadesDocumento() {
+    const t = traduccionesUI[idiomaActual];
+    const caja = document.createElement("div");
+    caja.className = "plan-props__cuerpo";
+    const nombre = document.createElement("input");
+    nombre.className = "plan-input js-nombre-rutina";
+    nombre.type = "text";
+    nombre.maxLength = 80;
+    nombre.value = plan.nombre || "";
+    nombre.placeholder = t.planTitulo;
+    nombre.setAttribute("aria-label", t.planNombreRutina);
+    nombre.addEventListener("focus", recordarPlan);
+    nombre.addEventListener("input", () => escribirNombreRutina(nombre));
+    const paciente = document.createElement("input");
+    paciente.className = "plan-input js-paciente";
+    paciente.type = "text";
+    paciente.maxLength = 80;
+    paciente.value = plan.paciente || "";
+    paciente.placeholder = t.planPacientePh;
+    paciente.setAttribute("aria-label", t.planPaciente);
+    paciente.addEventListener("focus", recordarPlan);
+    paciente.addEventListener("input", () => escribirPaciente(paciente));
+    const info = document.createElement("textarea");
+    info.className = "plan-input js-paciente-info";
+    info.rows = 3;
+    info.maxLength = 400;
+    info.value = plan.pacienteInfo || "";
+    info.placeholder = t.planPacienteInfoPh;
+    info.setAttribute("aria-label", t.planObjetivo);
+    info.addEventListener("focus", recordarPlan);
+    info.addEventListener("input", () => escribirObjetivo(info));
+    caja.append(etiquetaCampo(t.planNombreRutina, nombre), etiquetaCampo(t.planPaciente, paciente), etiquetaCampo(t.planObjetivo, info));
+    return caja;
+}
+
+function etiquetaCampo(texto, control) {
+    const caja = document.createElement("label");
+    caja.className = "plan-campo";
+    const nombre = document.createElement("span");
+    nombre.textContent = texto;
+    caja.append(nombre, control);
+    return caja;
+}
+
+function propiedadesGeneral(elegido) {
+    const t = traduccionesUI[idiomaActual];
+    const { item, dia, ej } = elegido;
+    const caja = document.createElement("div");
+    caja.className = "plan-props__cuerpo";
+    const titulo = document.createElement("input");
+    titulo.className = "plan-input js-titulo-ejercicio";
+    titulo.type = "text";
+    titulo.maxLength = 300;
+    titulo.dataset.dia = String(dia);
+    titulo.dataset.ej = String(ej);
+    titulo.value = tituloGuardado(item);
+    titulo.setAttribute("aria-label", t.planNombreEjercicio);
+    titulo.addEventListener("focus", recordarPlan);
+    titulo.addEventListener("input", () => escribirTituloEjercicio(item, titulo));
+    caja.append(etiquetaCampo(t.planNombreEjercicio, titulo));
+    [
+        ["series", 20, t.planSeries],
+        ["repeticiones", 20, t.planRepeticiones],
+        ["peso", 30, t.planPeso],
+        ["descanso", 20, t.planDescanso],
+    ].forEach(([clave, tope, etiqueta]) => caja.append(stepperCarga(item, dia, ej, clave, tope, etiqueta)));
+    const nota = document.createElement("textarea");
+    nota.className = "plan-input js-nota-panel";
+    nota.rows = 3;
+    nota.maxLength = 200;
+    nota.value = item.nota || "";
+    nota.placeholder = t.planObservaciones;
+    nota.setAttribute("aria-label", t.planObservaciones);
+    nota.addEventListener("focus", recordarPlan);
+    nota.addEventListener("input", () => {
+        item.nota = nota.value.slice(0, 200);
+        const hoja = document.querySelector(`#plan-hoja .js-nota-ejercicio[data-dia="${dia}"][data-ej="${ej}"]`);
+        if (hoja && document.activeElement !== hoja) hoja.value = item.nota;
+        guardarPlan();
+    });
+    caja.append(etiquetaCampo(t.planObservaciones, nota));
+    return caja;
+}
+
+function stepperCarga(item, dia, ej, clave, tope, etiqueta) {
+    const fila = document.createElement("div");
+    fila.className = "plan-stepper";
+    const nombre = document.createElement("span");
+    nombre.textContent = etiqueta;
+    const controles = document.createElement("div");
+    controles.className = "plan-stepper__controles";
+    const input = document.createElement("input");
+    input.className = "plan-input";
+    input.type = "text";
+    input.maxLength = tope;
+    input.dataset.clave = clave;
+    input.value = item[clave] || "";
+    input.setAttribute("aria-label", etiqueta);
+    const aplicar = (valor) => {
+        item[clave] = String(valor).slice(0, tope);
+        input.value = item[clave];
+        const hoja = document.querySelector(`#plan-hoja .plan-hoja-ejercicio[data-dia="${dia}"][data-ej="${ej}"] [data-clave="${clave}"]`);
+        if (hoja) hoja.value = item[clave];
+        guardarPlan();
+    };
+    input.addEventListener("focus", recordarPlan);
+    input.addEventListener("input", () => aplicar(input.value));
+    const menos = document.createElement("button");
+    menos.type = "button";
+    menos.textContent = "−";
+    menos.setAttribute("aria-label", `${etiqueta} −`);
+    menos.addEventListener("click", () => {
+        recordarPlan();
+        aplicar(ajustarNumero(item[clave], -1));
+    });
+    const mas = document.createElement("button");
+    mas.type = "button";
+    mas.textContent = "+";
+    mas.setAttribute("aria-label", `${etiqueta} +`);
+    mas.addEventListener("click", () => {
+        recordarPlan();
+        aplicar(ajustarNumero(item[clave], 1));
+    });
+    controles.append(menos, input, mas);
+    fila.append(nombre, controles);
+    return fila;
+}
+
+function propiedadesImagen(elegido) {
+    const t = traduccionesUI[idiomaActual];
+    const { item, dia, ej } = elegido;
+    const caja = document.createElement("div");
+    caja.className = "plan-props__cuerpo";
+    const atlas = document.createElement("div");
+    atlas.className = "plan-hoja-atlas plan-hoja-atlas--panel";
+    atlas.dataset.dia = String(dia);
+    atlas.dataset.ej = String(ej);
+    const cambiar = document.createElement("button");
+    cambiar.type = "button";
+    cambiar.className = "plan-accion";
+    cambiar.textContent = item.imagen ? t.planCambiarImagenes : t.planSubirImagen;
+    cambiar.addEventListener("click", () => {
+        const archivo = document.querySelector(`#plan-hoja .plan-hoja-ejercicio[data-dia="${dia}"][data-ej="${ej}"] input[type=file]`);
+        if (archivo) archivo.click();
+    });
+    const quitar = document.createElement("button");
+    quitar.type = "button";
+    quitar.className = "plan-accion";
+    quitar.textContent = t.planQuitarImagen;
+    quitar.hidden = !item.imagen;
+    quitar.addEventListener("click", () => {
+        plan.diaActivo = dia;
+        quitarImagenEjercicio(ej);
+    });
+    const tamano = document.createElement("input");
+    tamano.type = "range";
+    tamano.min = "72";
+    tamano.max = "140";
+    tamano.step = "4";
+    tamano.value = String(fotoAltoGuardada(item.fotoAlto));
+    tamano.setAttribute("aria-label", t.planTamano);
+    tamano.addEventListener("input", () => {
+        item.fotoAlto = fotoAltoGuardada(Number(tamano.value));
+        const fila = document.querySelector(`#plan-hoja .plan-hoja-ejercicio[data-dia="${dia}"][data-ej="${ej}"]`);
+        if (fila) fila.style.setProperty("--foto-alto", `${item.fotoAlto}px`);
+        guardarPlan();
+    });
+    if (item.imagen) {
+        const img = document.createElement("img");
+        img.className = "plan-props-foto";
+        img.src = item.imagen;
+        img.alt = t.planTuImagen;
+        caja.append(img);
+    } else {
+        caja.append(atlas);
+    }
+    caja.append(cambiar, quitar, etiquetaCampo(t.planTamano, tamano));
+    return caja;
+}
+
+function propiedadesDiseno(elegido) {
+    const t = traduccionesUI[idiomaActual];
+    const { item, dia, ej } = elegido;
+    const caja = document.createElement("div");
+    caja.className = "plan-props__cuerpo";
+    const layouts = document.createElement("div");
+    layouts.className = "plan-layouts";
+    [["fila", t.planDisenoFila], ["pila", t.planDisenoPila]].forEach(([valor, texto]) => {
+        const boton = document.createElement("button");
+        boton.type = "button";
+        boton.className = "plan-accion";
+        boton.textContent = texto;
+        boton.setAttribute("aria-pressed", String((item.diseno === "pila" ? "pila" : "fila") === valor));
+        boton.addEventListener("click", () => {
+            recordarPlan();
+            item.diseno = valor;
+            const fila = document.querySelector(`#plan-hoja .plan-hoja-ejercicio[data-dia="${dia}"][data-ej="${ej}"]`);
+            if (fila) aspectoTarjeta(fila, item);
+            guardarPlan();
+            pintarPropiedades();
+        });
+        layouts.append(boton);
+    });
+    caja.append(layouts);
+    ["series", "repeticiones", "peso", "descanso", "nota", "imagenes"].forEach((clave) => {
+        const etiqueta = {
+            series: t.planSeries,
+            repeticiones: t.planRepeticiones,
+            peso: t.planPeso,
+            descanso: t.planDescanso,
+            nota: t.planObservaciones,
+            imagenes: t.planPestanaImagen,
+        }[clave];
+        const fila = document.createElement("label");
+        fila.className = "plan-check";
+        const cajaCheck = document.createElement("input");
+        cajaCheck.type = "checkbox";
+        const ocultos = new Set(ocultosGuardados(item.ocultos).split(",").filter(Boolean));
+        cajaCheck.checked = !ocultos.has(clave);
+        cajaCheck.addEventListener("change", () => {
+            recordarPlan();
+            const actuales = new Set(ocultosGuardados(item.ocultos).split(",").filter(Boolean));
+            if (cajaCheck.checked) actuales.delete(clave);
+            else actuales.add(clave);
+            item.ocultos = ocultosGuardados([...actuales].join(","));
+            const tarjeta = document.querySelector(`#plan-hoja .plan-hoja-ejercicio[data-dia="${dia}"][data-ej="${ej}"]`);
+            if (tarjeta) aspectoTarjeta(tarjeta, item);
+            guardarPlan();
+        });
+        const texto = document.createElement("span");
+        texto.textContent = `${t.planMostrar} ${etiqueta}`;
+        fila.append(cajaCheck, texto);
+        caja.append(fila);
+    });
+    return caja;
 }
 
 function botonPlan(texto, desactivado, alClick) {
@@ -1192,8 +2138,8 @@ function inicializarCuenta() {
     traerSesion();
 }
 
-const PDF_ANCHO = 842;
-const PDF_ALTO = 595;
+let PDF_ANCHO = 842;
+let PDF_ALTO = 595;
 const PDF_MARGEN_X = 48;
 const PDF_MARGEN_INF = 58;
 const PDF_TOPE = 780;
@@ -1396,6 +2342,7 @@ async function elegirLogo(evento) {
             return;
         }
         if (error) error.hidden = true;
+        recordarPlan();
         plan.logo = data;
         guardarPlan();
         pintarLogo();
@@ -1409,6 +2356,7 @@ async function elegirLogo(evento) {
 }
 
 function quitarLogo() {
+    recordarPlan();
     plan.logo = "";
     const error = document.getElementById("plan-logo-error");
     if (error) error.hidden = true;
@@ -1491,6 +2439,7 @@ async function elegirImagenEjercicio(evento, indice) {
             return;
         }
         if (error) error.hidden = true;
+        recordarPlan();
         dia.ejercicios[indice].imagen = data;
         guardarPlan();
         pintarPlan();
@@ -1505,6 +2454,7 @@ async function elegirImagenEjercicio(evento, indice) {
 function quitarImagenEjercicio(indice) {
     const dia = diaActivo();
     if (!dia || !dia.ejercicios[indice]) return;
+    recordarPlan();
     dia.ejercicios[indice].imagen = "";
     guardarPlan();
     pintarPlan();
@@ -1557,6 +2507,7 @@ async function elegirImagenPropia(evento) {
             return;
         }
         if (error) error.hidden = true;
+        recordarPlan();
         plan.imagen = data;
         guardarPlan();
         pintarImagenPropia();
@@ -1570,6 +2521,7 @@ async function elegirImagenPropia(evento) {
 }
 
 function quitarImagenPropia() {
+    recordarPlan();
     plan.imagen = "";
     const error = document.getElementById("plan-imagen-error");
     if (error) error.hidden = true;
@@ -1579,7 +2531,10 @@ function quitarImagenPropia() {
 }
 
 function elegirFigura(sexo) {
-    plan.figura = sexo === "hombre" ? "hombre" : "mujer";
+    const siguiente = sexo === "hombre" ? "hombre" : "mujer";
+    if (plan.figura === siguiente) return;
+    recordarPlan();
+    plan.figura = siguiente;
     guardarPlan();
     marcarSexoPlan();
     pintarFigurasDia();
@@ -1655,9 +2610,11 @@ function agregarDiapositiva() {
     }
     asegurarDiapositivas();
     if (plan.diapositivas.length >= TOPE_DIAPOSITIVAS) return;
+    recordarPlan();
     plan.diapositivas.push(diapositivaNueva("libre", 0, 0));
     guardarPlan();
     pintarPresentacion();
+    pintarHoja();
     const campos = document.querySelectorAll("#plan-diapositivas .plan-diapo input.plan-input");
     const ultimo = campos[campos.length - 1];
     if (ultimo) ultimo.focus();
@@ -1693,19 +2650,24 @@ function moverDiapositiva(indice, delta) {
     asegurarDiapositivas();
     const destino = indice + delta;
     if (destino < 0 || destino >= plan.diapositivas.length) return;
+    recordarPlan();
     const [slide] = plan.diapositivas.splice(indice, 1);
     plan.diapositivas.splice(destino, 0, slide);
     guardarPlan();
     pintarPresentacion();
+    pintarHoja();
 }
 
 function quitarDiapositiva(indice) {
     asegurarDiapositivas();
+    if (!plan.diapositivas[indice]) return;
+    recordarPlan();
     plan.diapositivas.splice(indice, 1);
     const error = document.getElementById("plan-diapo-error");
     if (error) error.hidden = true;
     guardarPlan();
     pintarPresentacion();
+    pintarHoja();
 }
 
 function ejercicioDeDiapositiva(slide) {
@@ -2052,6 +3014,28 @@ async function bloquesDeDiapositivas(materiales, sexo, logo) {
 async function bloqueLadoEjercicio(item, materiales, sexo) {
     const t = traduccionesUI[idiomaActual];
     const piezas = [];
+    if (item.imagen) {
+        try {
+            const propia = await cargarImagen(item.imagen);
+            const caja = encajar(
+                propia.naturalWidth || propia.width,
+                propia.naturalHeight || propia.height,
+                160,
+                150,
+            );
+            piezas.push({
+                jpeg: bytesDeDataUrl(item.imagen),
+                pxAncho: propia.naturalWidth || propia.width,
+                pxAlto: propia.naturalHeight || propia.height,
+                ancho: caja.ancho,
+                alto: caja.alto,
+                pie: t.planTuImagen,
+            });
+        } catch {
+            /* si la foto propia no carga, la página sigue con el texto del ejercicio */
+        }
+        return piezas.length ? { tipo: "lado", piezas } : null;
+    }
     if (materiales) {
         const marcas = marcasDelDia({ ejercicios: [item] }, materiales.zonaMuscular);
         if (marcas.length) {
@@ -2074,28 +3058,6 @@ async function bloqueLadoEjercicio(item, materiales, sexo) {
             } catch {
                 /* el ejercicio sigue en la lista si el atlas no carga */
             }
-        }
-    }
-    if (item.imagen) {
-        try {
-            const propia = await cargarImagen(item.imagen);
-            const altoReferencia = piezas.length ? Math.max(...piezas.map((pieza) => pieza.alto)) : 150;
-            const caja = encajar(
-                propia.naturalWidth || propia.width,
-                propia.naturalHeight || propia.height,
-                110,
-                altoReferencia,
-            );
-            piezas.push({
-                jpeg: bytesDeDataUrl(item.imagen),
-                pxAncho: propia.naturalWidth || propia.width,
-                pxAlto: propia.naturalHeight || propia.height,
-                ancho: caja.ancho,
-                alto: caja.alto,
-                pie: t.planTuImagen,
-            });
-        } catch {
-            /* la figura de la página se imprime aunque la foto del ejercicio falle */
         }
     }
     return piezas.length ? { tipo: "lado", piezas } : null;
@@ -2405,8 +3367,16 @@ async function agregarMarca(paginas) {
 }
 
 const HOJA_X = 40;
-const HOJA_TOPE = 548;
-const HOJA_PISO = 48;
+let HOJA_TOPE = 548;
+let HOJA_PISO = 48;
+
+function aplicarOrientacionPdf() {
+    const vertical = plan.orientacion === "vertical";
+    PDF_ANCHO = vertical ? 595 : 842;
+    PDF_ALTO = vertical ? 842 : 595;
+    HOJA_TOPE = vertical ? 780 : 548;
+    HOJA_PISO = vertical ? 58 : 48;
+}
 
 function escribirPdf(pagina, x, y, texto, fuente, tamano, color) {
     pagina.push({ font: fuente, size: tamano, x, y, color, texto });
@@ -2602,6 +3572,7 @@ function numerarHojas(paginas) {
 }
 
 async function paginasDeLaHoja(entradas, conDiapositivas) {
+    aplicarOrientacionPdf();
     const materiales = await materialesFigura();
     const sexo = plan.figura === "hombre" ? "hombre" : "mujer";
     const paginas = [];
@@ -2678,19 +3649,88 @@ function inicializarPlan() {
     const paciente = document.getElementById("plan-paciente");
     const pacienteInfo = document.getElementById("plan-paciente-info");
     if (paciente) {
-        paciente.addEventListener("input", () => {
-            plan.paciente = textoPlano(paciente.value, 80);
-            guardarPlan();
-            pintarHoja();
-        });
+        paciente.addEventListener("focus", recordarPlan);
+        paciente.addEventListener("input", () => escribirPaciente(paciente));
     }
     if (pacienteInfo) {
-        pacienteInfo.addEventListener("input", () => {
-            plan.pacienteInfo = textoPlano(pacienteInfo.value, 400);
+        pacienteInfo.addEventListener("focus", recordarPlan);
+        pacienteInfo.addEventListener("input", () => escribirObjetivo(pacienteInfo));
+    }
+    const entrenamiento = document.getElementById("plan-entrenamiento");
+    if (entrenamiento) {
+        entrenamiento.addEventListener("focus", recordarPlan);
+        entrenamiento.addEventListener("input", () => escribirNombreRutina(entrenamiento));
+    }
+    const deshacer = document.getElementById("plan-deshacer");
+    if (deshacer) deshacer.addEventListener("click", deshacerPlan);
+    const rehacer = document.getElementById("plan-rehacer");
+    if (rehacer) rehacer.addEventListener("click", rehacerPlan);
+    const texto = document.getElementById("plan-agregar-texto");
+    if (texto) texto.addEventListener("click", agregarDiapositiva);
+    const imagen = document.getElementById("plan-agregar-imagen");
+    if (imagen) {
+        imagen.addEventListener("click", () => {
+            const elegido = document.querySelector(".plan-hoja-ejercicio.is-seleccionado input[type=file]");
+            const archivo = elegido || document.getElementById("plan-imagen-archivo");
+            if (archivo) archivo.click();
+        });
+    }
+    const ejercicio = document.getElementById("plan-agregar-ejercicio");
+    if (ejercicio) {
+        ejercicio.addEventListener("click", () => {
+            mostrarSeccion("ejercicios");
+            abrirElegir();
+        });
+    }
+    const plantillas = document.getElementById("plan-ir-plantillas");
+    if (plantillas) plantillas.addEventListener("click", () => mostrarSeccion("plantillas"));
+    document.querySelectorAll(".plan-riel__btn[data-seccion]").forEach((boton) => {
+        boton.addEventListener("click", () => {
+            if (boton.dataset.seccion === "ejercicios") cerrarElegir();
+            mostrarSeccion(boton.dataset.seccion);
+        });
+    });
+    const riel = document.getElementById("plan-riel-toggle");
+    if (riel) {
+        riel.addEventListener("click", () => {
+            const panel = document.getElementById("plan-panel");
+            if (!panel) return;
+            if (pantallaEstrecha()) {
+                panel.classList.toggle("is-capa-riel");
+                return;
+            }
+            const cerrado = !panel.classList.contains("is-riel-cerrado");
+            panel.classList.toggle("is-riel-cerrado", cerrado);
+            riel.setAttribute("aria-pressed", String(cerrado));
+        });
+    }
+    const anterior = document.getElementById("plan-pagina-anterior");
+    if (anterior) anterior.addEventListener("click", () => irPaginaDocumento(-1));
+    const siguiente = document.getElementById("plan-pagina-siguiente");
+    if (siguiente) siguiente.addEventListener("click", () => irPaginaDocumento(1));
+    const orientacion = document.getElementById("plan-orientacion");
+    if (orientacion) {
+        orientacion.addEventListener("click", () => {
+            recordarPlan();
+            plan.orientacion = plan.orientacion === "vertical" ? "horizontal" : "vertical";
             guardarPlan();
             pintarHoja();
         });
     }
+    const guardar = document.getElementById("plan-guardar");
+    if (guardar) guardar.addEventListener("click", guardarPlan);
+    const vista = document.getElementById("plan-vista-impresion");
+    if (vista) {
+        vista.addEventListener("click", () => {
+            const panel = document.getElementById("plan-panel");
+            if (!panel) return;
+            const activa = !panel.classList.contains("is-impresion");
+            panel.classList.toggle("is-impresion", activa);
+            vista.setAttribute("aria-pressed", String(activa));
+        });
+    }
+    const panelToggle = document.getElementById("plan-panel-toggle");
+    if (panelToggle) panelToggle.addEventListener("click", alternarPanelLateral);
     const zoomHoja = document.getElementById("plan-hoja-zoom");
     if (zoomHoja) zoomHoja.addEventListener("click", alternarHoja);
     const verHoja = document.getElementById("plan-ver-hoja");
@@ -2709,6 +3749,12 @@ function inicializarPlan() {
     if (panel) {
         panel.addEventListener("click", (evento) => {
             if (evento.target === panel) cerrarPlan();
+        });
+        panel.addEventListener("keydown", (evento) => {
+            if (!(evento.ctrlKey || evento.metaKey) || evento.key.toLowerCase() !== "z") return;
+            evento.preventDefault();
+            if (evento.shiftKey) rehacerPlan();
+            else deshacerPlan();
         });
         panel.addEventListener("close", () => {
             if (eligiendo) cerrarElegir();
@@ -2850,6 +3896,54 @@ const traduccionesUI = {
         planQuitarDia: "Quitar día",
         planDiaN: "Día {n}",
         planNombre: "Nombre del día",
+        planNombreRutina: "Nombre de la rutina",
+        planDeshacer: "Deshacer",
+        planRehacer: "Rehacer",
+        planTexto: "Texto",
+        planImagen: "Imagen",
+        planEjercicioCorto: "Ejercicio",
+        planHorizontal: "Horizontal",
+        planVertical: "Vertical",
+        planVistaImpresion: "Vista previa",
+        planGuardar: "Guardar",
+        planGuardado: "Guardado",
+        planPdfCorto: "PDF",
+        planPanel: "Panel",
+        planPlantillas: "Plantillas",
+        planMover: "Mover",
+        planDuplicar: "Duplicar",
+        planExportar: "Exportar PDF",
+        planPlantilla: "Plantilla",
+        planEsteDia: "Este día",
+        planRiel: "Secciones del editor",
+        planRielDias: "Días",
+        planRielEjercicios: "Ejercicios",
+        planRielPacientes: "Pacientes",
+        planRielPlantillas: "Plantillas",
+        planContraer: "Contraer menú",
+        planSeleccionado: "Ejercicio seleccionado",
+        planDocumento: "Documento",
+        planGeneral: "General",
+        planPestanaImagen: "Imagen",
+        planDiseno: "Diseño",
+        planEliminar: "Eliminar",
+        planObjetivo: "Objetivo",
+        planCambiarImagenes: "Cambiar imágenes",
+        planTamano: "Tamaño",
+        planDisenoFila: "En fila",
+        planDisenoPila: "Apilado",
+        planMostrar: "Mostrar",
+        planPagina: "Página {n} de {total}",
+        planPaginaAnterior: "Página anterior",
+        planPaginaSiguiente: "Página siguiente",
+        planMedidaH: "A4 (297 × 210 mm)",
+        planMedidaV: "A4 (210 × 297 mm)",
+        planPlantillasAyuda: "Aquí vas a elegir el diseño de la hoja. Todavía no hay plantillas.",
+        planDuplicarDia: "Duplicar día",
+        planSubirDia: "Subir día",
+        planBajarDia: "Bajar día",
+        planOcultarPanel: "Ocultar",
+        planMas: "Más acciones",
         planVacio: "Elige un músculo y agrega ejercicios de este día.",
         planSinRutina: "Crea una rutina",
         planMusculos: "Músculos",
@@ -2882,7 +3976,7 @@ const traduccionesUI = {
         planEjercicioPropio: "Ejercicio propio",
         planNombreEjercicio: "Nombre del ejercicio",
         planSinMusculo: "Sin músculo",
-        planVista: "Vista previa",
+        planVista: "Hoja",
         planVerHoja: "Ver la hoja",
         planEditarHoja: "Editar",
         planAmpliar: "Ampliar",
@@ -2985,6 +4079,54 @@ const traduccionesUI = {
         planQuitarDia: "Remove day",
         planDiaN: "Day {n}",
         planNombre: "Day name",
+        planNombreRutina: "Routine name",
+        planDeshacer: "Undo",
+        planRehacer: "Redo",
+        planTexto: "Text",
+        planImagen: "Image",
+        planEjercicioCorto: "Exercise",
+        planHorizontal: "Landscape",
+        planVertical: "Portrait",
+        planVistaImpresion: "Print preview",
+        planGuardar: "Save",
+        planGuardado: "Saved",
+        planPdfCorto: "PDF",
+        planPanel: "Panel",
+        planPlantillas: "Templates",
+        planMover: "Move",
+        planDuplicar: "Duplicate",
+        planExportar: "Export PDF",
+        planPlantilla: "Template",
+        planEsteDia: "This day",
+        planRiel: "Editor sections",
+        planRielDias: "Days",
+        planRielEjercicios: "Exercises",
+        planRielPacientes: "Patients",
+        planRielPlantillas: "Templates",
+        planContraer: "Collapse menu",
+        planSeleccionado: "Selected exercise",
+        planDocumento: "Document",
+        planGeneral: "General",
+        planPestanaImagen: "Image",
+        planDiseno: "Design",
+        planEliminar: "Delete",
+        planObjetivo: "Goal",
+        planCambiarImagenes: "Change images",
+        planTamano: "Size",
+        planDisenoFila: "Side by side",
+        planDisenoPila: "Stacked",
+        planMostrar: "Show",
+        planPagina: "Page {n} of {total}",
+        planPaginaAnterior: "Previous page",
+        planPaginaSiguiente: "Next page",
+        planMedidaH: "A4 (297 × 210 mm)",
+        planMedidaV: "A4 (210 × 297 mm)",
+        planPlantillasAyuda: "Sheet designs will be chosen here. There are no templates yet.",
+        planDuplicarDia: "Duplicate day",
+        planSubirDia: "Move day up",
+        planBajarDia: "Move day down",
+        planOcultarPanel: "Hide",
+        planMas: "More actions",
         planVacio: "Pick a muscle and add exercises for this day.",
         planSinRutina: "Create a routine",
         planMusculos: "Muscles",
@@ -3017,7 +4159,7 @@ const traduccionesUI = {
         planEjercicioPropio: "Custom exercise",
         planNombreEjercicio: "Exercise name",
         planSinMusculo: "No muscle",
-        planVista: "Preview",
+        planVista: "Sheet",
         planVerHoja: "View the sheet",
         planEditarHoja: "Edit",
         planAmpliar: "Enlarge",

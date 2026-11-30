@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cyber-HUD</title>
-    <link rel="stylesheet" href="style.css?v=movil3">
+    <link rel="stylesheet" href="style.css?v=editor9">
 </head>
 <body>
     <a class="skip-link" href="#catalogo" data-i18n="skipCatalog">Saltar al catálogo</a>
@@ -98,91 +98,113 @@
     <nav class="hud-menu" data-i18n-aria="menuHerramientas" aria-label="Herramientas">
         <button type="button" id="menu-crear-rutina" class="hud-menu__btn" data-i18n="planCrear" aria-haspopup="dialog" aria-controls="plan-panel">Crear rutina</button>
     </nav>
-    <dialog id="plan-panel" class="plan-panel" aria-labelledby="plan-titulo">
-        <span class="cuenta-esquina cuenta-esquina--tr" aria-hidden="true"></span>
-        <span class="cuenta-esquina cuenta-esquina--bl" aria-hidden="true"></span>
+    <dialog id="plan-panel" class="plan-panel plan-estudio" aria-labelledby="plan-titulo">
+        <h2 id="plan-titulo" class="plan-sr" data-i18n="planTitulo">Rutina</h2>
         <button type="button" id="plan-cerrar" class="cuenta-cerrar" data-i18n-aria="cuentaCerrar" aria-label="Cerrar">×</button>
-        <div class="plan-panel__cabeza">
-            <h2 id="plan-titulo" class="hud-heading" data-i18n="planTitulo">Rutina</h2>
-            <button type="button" id="plan-agregar-dia" class="plan-accion" data-i18n="planAgregarDia">Agregar día</button>
-            <button type="button" id="plan-volver" class="plan-accion" data-i18n="planVolver" hidden>Volver a la rutina</button>
-        </div>
-        <div class="plan-cuerpo">
-        <div class="plan-herramientas">
-        <div id="plan-rutina">
-            <div class="plan-movil-barra">
-                <div id="plan-dias" class="plan-dias"></div>
-                <button type="button" id="plan-ver-hoja" class="plan-ver-hoja" data-i18n="planVerHoja">Ver la hoja</button>
-            </div>
-            <section class="plan-propia" aria-labelledby="plan-logo-titulo">
-                <h3 id="plan-logo-titulo" class="plan-etiqueta" data-i18n="planLogo">Logo de la empresa</h3>
-                <img id="plan-logo-previa" alt="">
-                <p id="plan-logo-error" class="plan-imagen-error" role="alert" hidden></p>
-                <div class="plan-imagen-acciones">
-                    <label class="plan-subir">
-                        <input id="plan-logo-archivo" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
-                        <span data-i18n="planSubirLogo">Subir logo</span>
-                    </label>
-                    <button type="button" id="plan-logo-quitar" class="plan-accion" data-i18n="planQuitarImagen" hidden>Quitar imagen</button>
-                </div>
-            </section>
-            <section class="plan-paciente" aria-labelledby="plan-paciente-titulo">
-                <h3 id="plan-paciente-titulo" class="plan-etiqueta" data-i18n="planPaciente">Paciente</h3>
-                <input id="plan-paciente" class="plan-input" type="text" maxlength="80" autocomplete="name" data-i18n-placeholder="planPacientePh" placeholder="Nombre del paciente">
-                <label class="plan-etiqueta" for="plan-paciente-info" data-i18n="planPacienteInfo">Información</label>
-                <textarea id="plan-paciente-info" class="plan-input" maxlength="400" rows="3" data-i18n-placeholder="planPacienteInfoPh" placeholder="Edad, objetivo u otra nota"></textarea>
-            </section>
-            <section class="plan-propia" aria-labelledby="plan-imagen-titulo">
-                <h3 id="plan-imagen-titulo" class="plan-etiqueta" data-i18n="planTuImagen">Tu imagen</h3>
-                <img id="plan-imagen-previa" alt="">
-                <p id="plan-imagen-error" class="plan-imagen-error" role="alert" hidden></p>
-                <div class="plan-imagen-acciones">
-                    <label class="plan-subir">
-                        <input id="plan-imagen-archivo" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
-                        <span data-i18n="planSubirImagen">Subir imagen</span>
-                    </label>
-                    <button type="button" id="plan-imagen-quitar" class="plan-accion" data-i18n="planQuitarImagen" hidden>Quitar imagen</button>
-                </div>
-            </section>
-            <section class="plan-figura" aria-labelledby="plan-figura-titulo">
-                <div class="plan-figura__cabeza">
-                    <h3 id="plan-figura-titulo" class="plan-etiqueta" data-i18n="planMusculosFigura">Músculos trabajados</h3>
-                    <div class="plan-sexos" role="group" data-i18n-aria="planFigura" aria-label="Figura">
-                        <button type="button" data-figura="mujer" data-i18n="planMujer">Mujer</button>
-                        <button type="button" data-figura="hombre" data-i18n="planHombre">Hombre</button>
+        <header class="plan-barra" aria-label="Herramientas de la hoja">
+            <input id="plan-entrenamiento" class="plan-barra__nombre js-nombre-rutina" type="text" maxlength="80" autocomplete="off" data-i18n-placeholder="planTitulo" data-i18n-aria="planNombreRutina" placeholder="Rutina" aria-label="Nombre de la rutina">
+            <button type="button" id="plan-deshacer" class="plan-accion" data-i18n-aria="planDeshacer" aria-label="Deshacer" disabled><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 1 1 0 12h-1"/></svg><span data-i18n="planDeshacer">Deshacer</span></button>
+            <button type="button" id="plan-rehacer" class="plan-accion" data-i18n-aria="planRehacer" aria-label="Rehacer" disabled><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 1 0 0 12h1"/></svg><span data-i18n="planRehacer">Rehacer</span></button>
+            <button type="button" id="plan-agregar-texto" class="plan-accion" data-i18n-aria="planTexto" aria-label="Texto"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14"/><path d="M12 6v12"/><path d="M8 18h8"/></svg><span data-i18n="planTexto">Texto</span></button>
+            <button type="button" id="plan-agregar-imagen" class="plan-accion" data-i18n-aria="planImagen" aria-label="Imagen"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="m8 15 2.5-2.5L14 16l2-2 2 2"/><circle cx="9" cy="9" r="1"/></svg><span data-i18n="planImagen">Imagen</span></button>
+            <button type="button" id="plan-agregar-ejercicio" class="plan-accion" data-i18n-aria="planEjercicioCorto" aria-label="Ejercicio"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8v8"/><path d="M17 8v8"/><path d="M4 10v4"/><path d="M20 10v4"/><path d="M7 12h10"/></svg><span data-i18n="planEjercicioCorto">Ejercicio</span></button>
+            <button type="button" id="plan-ir-plantillas" class="plan-accion" data-i18n-aria="planPlantillas" aria-label="Plantillas"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg><span data-i18n="planPlantilla">Plantilla</span></button>
+            <button type="button" id="plan-orientacion" class="plan-accion" aria-pressed="false"><span class="plan-accion__texto">Horizontal</span></button>
+            <button type="button" id="plan-hoja-zoom" class="plan-accion" aria-pressed="false"><span class="plan-accion__texto" data-i18n="planAmpliar">Ampliar</span></button>
+            <button type="button" id="plan-vista-impresion" class="plan-accion" data-i18n-aria="planVistaImpresion" aria-label="Vista previa" aria-pressed="false"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></svg><span data-i18n="planVistaImpresion">Vista previa</span></button>
+            <button type="button" id="plan-guardar" class="plan-accion" data-i18n-aria="planGuardar" aria-label="Guardar"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7"/><path d="M8 20v-6h8v6"/></svg><span data-i18n="planGuardar">Guardar</span></button>
+            <span id="plan-guardado" class="plan-guardado" aria-live="polite"></span>
+            <button type="button" id="plan-pdf-dia" class="plan-accion" data-i18n-aria="planPdfDia" aria-label="Descargar este día"><span data-i18n="planEsteDia">Este día</span></button>
+            <button type="button" id="plan-pdf" class="plan-accion plan-accion--pdf" data-i18n-aria="planPdf" aria-label="Descargar rutina"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10"/><path d="m8 10 4 4 4-4"/><path d="M5 19h14"/></svg><span data-i18n="planExportar">Exportar PDF</span></button>
+        </header>
+        <div class="plan-estudio__cuerpo">
+            <nav class="plan-riel" data-i18n-aria="planRiel" aria-label="Secciones del editor">
+                <button type="button" class="plan-riel__btn is-activa" data-seccion="dias" aria-pressed="true"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4"/><path d="M16 3v4"/><path d="M4 10h16"/></svg><span data-i18n="planRielDias">Días</span></button>
+                <button type="button" class="plan-riel__btn" data-seccion="ejercicios" aria-pressed="false"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8v8"/><path d="M17 8v8"/><path d="M4 10v4"/><path d="M20 10v4"/><path d="M7 12h10"/></svg><span data-i18n="planRielEjercicios">Ejercicios</span></button>
+                <button type="button" class="plan-riel__btn" data-seccion="pacientes" aria-pressed="false"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M6 19c1.2-3 3.2-4.5 6-4.5S16.8 16 18 19"/></svg><span data-i18n="planRielPacientes">Pacientes</span></button>
+                <button type="button" class="plan-riel__btn" data-seccion="plantillas" aria-pressed="false"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg><span data-i18n="planRielPlantillas">Plantillas</span></button>
+                <button type="button" id="plan-riel-toggle" class="plan-riel__btn plan-riel__cerrar" data-i18n-aria="planContraer" aria-label="Contraer menú" aria-pressed="false"><svg class="plan-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6 9 12l6 6"/></svg></button>
+            </nav>
+            <div id="plan-riel-panel" class="plan-riel-panel">
+                <section id="plan-seccion-dias" class="plan-seccion" data-seccion="dias">
+                    <div id="plan-dias" class="plan-dias"></div>
+                    <button type="button" id="plan-agregar-dia" class="plan-sumar" data-i18n="planAgregarDia">Agregar día</button>
+                    <div id="plan-dias-acciones"></div>
+                    <details class="plan-presentacion">
+                        <summary id="plan-presentacion-titulo" class="plan-etiqueta" data-i18n="planPresentacion">Presentación</summary>
+                        <button type="button" id="plan-diapo-nueva" class="plan-accion" data-i18n="planAgregarDiapositiva">Agregar diapositiva</button>
+                        <p id="plan-diapo-error" class="plan-imagen-error" role="alert" hidden></p>
+                        <div id="plan-diapositivas"></div>
+                    </details>
+                </section>
+                <section id="plan-seccion-ejercicios" class="plan-seccion" data-seccion="ejercicios" hidden>
+                    <button type="button" id="plan-volver" class="plan-accion" data-i18n="planVolver" hidden>Volver a la rutina</button>
+                    <div id="plan-dia-editor"></div>
+                    <div id="plan-elegir" class="plan-elegir" hidden>
+                        <div id="plan-elegir-filtros"></div>
+                        <p id="plan-elegir-estado" class="plan-vacio" role="status" hidden></p>
+                        <div id="plan-elegir-lista"></div>
+                        <div id="plan-elegir-paginas" class="hud-pagination"></div>
                     </div>
+                </section>
+                <section id="plan-seccion-pacientes" class="plan-seccion" data-seccion="pacientes" hidden>
+                    <section class="plan-propia" aria-labelledby="plan-logo-titulo">
+                        <h3 id="plan-logo-titulo" class="plan-etiqueta" data-i18n="planLogo">Logo de la empresa</h3>
+                        <img id="plan-logo-previa" alt="">
+                        <p id="plan-logo-error" class="plan-imagen-error" role="alert" hidden></p>
+                        <div class="plan-imagen-acciones">
+                            <label class="plan-subir">
+                                <input id="plan-logo-archivo" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+                                <span data-i18n="planSubirLogo">Subir logo</span>
+                            </label>
+                            <button type="button" id="plan-logo-quitar" class="plan-accion" data-i18n="planQuitarImagen" hidden>Quitar imagen</button>
+                        </div>
+                    </section>
+                    <section class="plan-paciente" aria-labelledby="plan-paciente-titulo">
+                        <h3 id="plan-paciente-titulo" class="plan-etiqueta" data-i18n="planPaciente">Paciente</h3>
+                        <input id="plan-paciente" class="plan-input js-paciente" type="text" maxlength="80" autocomplete="name" data-i18n-placeholder="planPacientePh" placeholder="Nombre del paciente">
+                        <label class="plan-etiqueta" for="plan-paciente-info" data-i18n="planObjetivo">Objetivo</label>
+                        <textarea id="plan-paciente-info" class="plan-input js-paciente-info" maxlength="400" rows="3" data-i18n-placeholder="planPacienteInfoPh" placeholder="Edad, objetivo u otra nota"></textarea>
+                    </section>
+                    <section class="plan-propia" aria-labelledby="plan-imagen-titulo">
+                        <h3 id="plan-imagen-titulo" class="plan-etiqueta" data-i18n="planTuImagen">Tu imagen</h3>
+                        <img id="plan-imagen-previa" alt="">
+                        <p id="plan-imagen-error" class="plan-imagen-error" role="alert" hidden></p>
+                        <div class="plan-imagen-acciones">
+                            <label class="plan-subir">
+                                <input id="plan-imagen-archivo" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+                                <span data-i18n="planSubirImagen">Subir imagen</span>
+                            </label>
+                            <button type="button" id="plan-imagen-quitar" class="plan-accion" data-i18n="planQuitarImagen" hidden>Quitar imagen</button>
+                        </div>
+                    </section>
+                    <section class="plan-figura" aria-labelledby="plan-figura-titulo">
+                        <h3 id="plan-figura-titulo" class="plan-etiqueta" data-i18n="planMusculosFigura">Músculos trabajados</h3>
+                        <div class="plan-sexos" role="group" data-i18n-aria="planFigura" aria-label="Figura">
+                            <button type="button" data-figura="mujer" data-i18n="planMujer">Mujer</button>
+                            <button type="button" data-figura="hombre" data-i18n="planHombre">Hombre</button>
+                        </div>
+                        <div id="plan-figuras" class="plan-figuras"></div>
+                    </section>
+                </section>
+                <section id="plan-seccion-plantillas" class="plan-seccion" data-seccion="plantillas" hidden>
+                    <p class="plan-ayuda" data-i18n="planPlantillasAyuda">Aquí vas a elegir el diseño de la hoja. Todavía no hay plantillas.</p>
+                    <button type="button" id="plan-plantillas" class="plan-accion plan-plantillas" data-i18n="planPlantillas" disabled>Plantillas</button>
+                </section>
+            </div>
+            <div class="plan-hoja-col">
+                <h3 id="plan-hoja-titulo" class="plan-sr" data-i18n="planVista">Hoja</h3>
+                <div id="plan-hoja-marco" class="plan-hoja-marco">
+                    <div id="plan-hoja"></div>
                 </div>
-                <div id="plan-figuras" class="plan-figuras"></div>
-            </section>
-            <div id="plan-dia-editor"></div>
-            <section class="plan-presentacion" aria-labelledby="plan-presentacion-titulo">
-                <h3 id="plan-presentacion-titulo" class="plan-etiqueta" data-i18n="planPresentacion">Presentación</h3>
-                <button type="button" id="plan-diapo-nueva" class="plan-sumar" data-i18n="planAgregarDiapositiva">Agregar diapositiva</button>
-                <p id="plan-diapo-error" class="plan-imagen-error" role="alert" hidden></p>
-                <div id="plan-diapositivas"></div>
-            </section>
-            <div class="plan-pdfs">
-                <button type="button" id="plan-pdf-dia" class="plan-pdf" data-i18n="planPdfDia">Descargar este día</button>
-                <button type="button" id="plan-pdf" class="plan-pdf" data-i18n="planPdf">Descargar rutina</button>
+                <div class="plan-estudio-pie">
+                    <button type="button" id="plan-pagina-anterior" class="plan-accion" data-i18n-aria="planPaginaAnterior" aria-label="Página anterior">‹</button>
+                    <span id="plan-pagina-indicador">Página 1 de 1</span>
+                    <button type="button" id="plan-pagina-siguiente" class="plan-accion" data-i18n-aria="planPaginaSiguiente" aria-label="Página siguiente">›</button>
+                    <span id="plan-medida">A4 (297 × 210 mm)</span>
+                </div>
             </div>
-        </div>
-        <div id="plan-elegir" class="plan-elegir" hidden>
-            <div id="plan-elegir-filtros"></div>
-            <p id="plan-elegir-estado" class="plan-vacio" role="status" hidden></p>
-            <div id="plan-elegir-lista"></div>
-            <div id="plan-elegir-paginas" class="hud-pagination"></div>
-        </div>
-        </div>
-        <aside class="plan-hoja-col" aria-labelledby="plan-hoja-titulo">
-            <div class="plan-hoja-barra">
-                <h3 id="plan-hoja-titulo" class="plan-etiqueta" data-i18n="planVista">Vista previa</h3>
-                <button type="button" id="plan-ver-editor" class="plan-accion plan-ver-editor" data-i18n="planEditarHoja">Editar</button>
-                <button type="button" id="plan-hoja-zoom" class="plan-accion" data-i18n="planAmpliar" aria-pressed="false">Ampliar</button>
-            </div>
-            <div id="plan-hoja-marco" class="plan-hoja-marco">
-                <div id="plan-hoja"></div>
-            </div>
-        </aside>
+            <aside id="plan-propiedades" class="plan-propiedades" aria-live="polite"></aside>
         </div>
     </dialog>
 
@@ -434,6 +456,6 @@ Nota: Esta herramienta clasifica datos técnicos y no sustituye el consejo médi
         </form>
     </dialog>
 
-    <script src="app.js?v=movil2"></script>
+    <script src="app.js?v=editor8"></script>
 </body>
 </html>
