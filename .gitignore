@@ -15,7 +15,8 @@ Thumbs.db
 .vscode/
 .idea/
 
-# SQLite se regenera con data/cargar_db.py
+# SQLite se regenera con data/cargar_db.py.
+# gym.db también guarda cuentas, sesiones y rutinas: no se publica.
 *.db
 
 # Opiniones del diálogo de sugerencias (datos locales)
